@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Exercises – MotionMentor</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body class="app-shell">
+
+<nav class="navbar">
+  <a href="dashboard.html" class="nav-logo">
+    <div class="mark">🏃</div>
+    MotionMentor
+  </a>
+  <div class="nav-links">
+    <a href="dashboard.html">Home</a>
+    <a href="exercises.html" class="active">Exercises</a>
+    <a href="progress.html">Progress</a>
+    <a href="profile.html">Profile</a>
+  </div>
+  <div class="nav-actions">
+    <div class="user-chip" data-user-chip>
+      <div class="avatar" id="user-avatar">?</div>
+      <span id="user-name">—</span>
+    </div>
+    <button class="btn btn-ghost btn-sm" data-logout>Sign Out</button>
+  </div>
+</nav>
+
+<main class="page-body exercises-page">
+
+  <div class="page-header">
+    <h1>Exercises</h1>
+    <p>Progress through levels by completing exercises with good form.</p>
+  </div>
+
+  <!-- Level progression indicator -->
+  <div class="level-progress-card" id="level-progress-card">
+    <div class="lp-levels" id="lp-levels">
+      <div class="lp-node" id="lp-1">1</div>
+      <div class="lp-connector" id="lp-c1"></div>
+      <div class="lp-node" id="lp-2">2</div>
+      <div class="lp-connector" id="lp-c2"></div>
+      <div class="lp-node" id="lp-3">3</div>
+    </div>
+    <div class="lp-pts" id="lp-pts"></div>
+  </div>
+
+  <!-- Level filter tabs -->
+  <div class="level-nav">
+    <button class="level-tab active" data-level="all">All</button>
+    <button class="level-tab" data-level="1">Level 1</button>
+    <button class="level-tab" data-level="2">Level 2</button>
+    <button class="level-tab" data-level="3">Level 3</button>
+  </div>
+
+  <!-- Level 1 -->
+  <div class="level-section" id="section-1">
+    <div class="level-section-header">
+      <span class="level-badge l1">Level 1</span>
+      <h2>Beginner</h2>
+    </div>
+    <div class="exercise-grid" id="grid-1"></div>
+  </div>
+
+  <!-- Level 2 -->
+  <div class="level-section" id="section-2">
+    <div class="level-section-header">
+      <span class="level-badge l2">Level 2</span>
+      <h2>Intermediate</h2>
+      <span class="level-lock-notice" id="lock-2">🔒 Complete Level 1 to unlock</span>
+    </div>
+    <div class="exercise-grid" id="grid-2"></div>
+  </div>
+
+  <!-- Level 3 -->
+  <div class="level-section" id="section-3">
+    <div class="level-section-header">
+      <span class="level-badge l3">Level 3</span>
+      <h2>Advanced</h2>
+      <span class="level-lock-notice" id="lock-3">🔒 Complete Level 2 to unlock</span>
+    </div>
+    <div class="exercise-grid" id="grid-3"></div>
+  </div>
+
+</main>
+
+<script src="js/api.js"></script>
+<script src="js/exercises.js"></script>
+</body>
+</html>

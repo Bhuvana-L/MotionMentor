@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Create Account – MotionMentor</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body class="auth-page">
+
+<div class="auth-logo">
+  <div class="mark">🏃</div>
+  MotionMentor
+</div>
+
+<div class="auth-card">
+  <h1>Create account</h1>
+  <p class="sub">Start your AI coaching journey</p>
+
+  <div id="form-error" class="form-error"></div>
+
+  <form id="signup-form">
+    <div class="form-group">
+      <label for="name">Full name</label>
+      <input type="text" id="name" name="name" placeholder="Your name" required />
+    </div>
+    <div class="form-group">
+      <label for="email">Email</label>
+      <input type="email" id="email" name="email" placeholder="you@example.com" required />
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password" placeholder="Min 6 characters" required />
+      </div>
+      <div class="form-group">
+        <label for="confirm">Confirm</label>
+        <input type="password" id="confirm" name="confirm" placeholder="Repeat password" required />
+      </div>
+    </div>
+    <div class="form-group">
+      <label for="goal">Fitness goal</label>
+      <select id="goal" name="goal">
+        <option value="general_fitness">General Fitness</option>
+        <option value="weight_management">Weight Management</option>
+        <option value="strength">Strength</option>
+        <option value="endurance">Endurance</option>
+        <option value="flexibility">Flexibility</option>
+      </select>
+    </div>
+    <button type="submit" class="btn btn-primary w-full form-submit" id="submit-btn">Create Account</button>
+  </form>
+</div>
+
+<p class="auth-footer mt-16">
+  Already have an account? <a href="login.html">Sign In</a>
+</p>
+
+<script src="js/api.js"></script>
+<script src="js/auth.js"></script>
+</body>
+</html>

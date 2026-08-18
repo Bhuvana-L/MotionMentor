@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Progress – MotionMentor</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body class="app-shell">
+
+<nav class="navbar">
+  <a href="dashboard.html" class="nav-logo">
+    <div class="mark">🏃</div>
+    MotionMentor
+  </a>
+  <div class="nav-links">
+    <a href="dashboard.html">Home</a>
+    <a href="exercises.html">Exercises</a>
+    <a href="progress.html" class="active">Progress</a>
+    <a href="profile.html">Profile</a>
+  </div>
+  <div class="nav-actions">
+    <div class="user-chip" data-user-chip>
+      <div class="avatar" id="user-avatar">?</div>
+      <span id="user-name">—</span>
+    </div>
+    <button class="btn btn-ghost btn-sm" data-logout>Sign Out</button>
+  </div>
+</nav>
+
+<main class="page-body">
+  <div class="page-header">
+    <h1>Progress</h1>
+    <p>Your training history and improvement over time.</p>
+  </div>
+
+  <div class="stats-grid">
+    <div class="stat-card">
+      <div class="label">Current Level</div>
+      <div class="value" id="p-level">—</div>
+    </div>
+    <div class="stat-card">
+      <div class="label">Total Workouts</div>
+      <div class="value" id="p-workouts">0</div>
+    </div>
+    <div class="stat-card">
+      <div class="label">Avg Form</div>
+      <div class="value" id="p-form">—</div>
+    </div>
+    <div class="stat-card">
+      <div class="label">Total Reps</div>
+      <div class="value" id="p-reps">0</div>
+    </div>
+  </div>
+
+  <div class="progress-grid">
+    <div class="chart-container">
+      <h3>Weekly Activity</h3>
+      <canvas id="chart-canvas" height="160"></canvas>
+    </div>
+    <div class="chart-container">
+      <h3>Personal Bests</h3>
+      <div class="bests-list" id="bests-list">
+        <p class="text-muted" style="font-size:0.85rem">No data yet.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="mt-24">
+    <div class="section-title">Recent Sessions</div>
+    <div class="history-list" id="history-list">
+      <p class="text-muted" style="font-size:0.88rem">No sessions yet.</p>
+    </div>
+  </div>
+</main>
+
+<script src="js/api.js"></script>
+<script src="js/progress.js"></script>
+</body>
+</html>

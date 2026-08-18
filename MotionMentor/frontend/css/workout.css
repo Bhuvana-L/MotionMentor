@@ -1,0 +1,379 @@
+/* ============================================================
+   workout.css  –  Exercise screen styles
+   ============================================================ */
+
+.workout-body {
+  min-height: 100vh;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ── Header ── */
+.workout-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  height: 52px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  background: var(--bg);
+  z-index: 10;
+}
+.workout-title-area {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.workout-ex-title {
+  font-weight: 600;
+  font-size: 1rem;
+  letter-spacing: -0.01em;
+}
+
+/* ── Demo card ── */
+.demo-card {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 16px;
+}
+.demo-inner {
+  width: 100%;
+  max-width: 600px;
+  text-align: center;
+}
+.demo-inner h2 { margin-bottom: 4px; }
+
+.demo-trainer-wrap {
+  display: flex;
+  justify-content: center;
+  margin: 28px 0;
+}
+.demo-size {
+  width: 200px;
+  height: 240px;
+}
+
+.demo-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-top: 24px;
+}
+
+/* ── Session UI ── */
+.session-ui {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ── Side-by-side split ── */
+.split-view {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  flex: 1;
+  gap: 0;
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* ── Panel shared styles ── */
+.trainer-panel,
+.camera-panel {
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  gap: 8px;
+  overflow: hidden;
+  min-height: 0;
+}
+.trainer-panel { border-right: 1px solid var(--border); }
+
+.panel-label {
+  font-size: 0.72rem;
+  color: var(--text-faint);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* ── Trainer stage ── */
+.trainer-stage {
+  flex: 1;
+  background: radial-gradient(ellipse at center, #1a2332 0%, var(--bg) 70%);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  min-height: 0;
+  position: relative;
+}
+
+/* Canvas fills the entire stage */
+#trainer-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+/* Canvas trainer figure */
+.trainer-canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  /* let the canvas scale to fill the stage while keeping aspect */
+  width: auto;
+  height: 100%;
+  object-fit: contain;
+}
+.demo-canvas {
+  width: 200px;
+  height: 280px;
+  margin: 0 auto;
+  display: block;
+}
+
+/* Trainer error highlight overlay text */
+.trainer-error-overlay {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(245,165,36,0.92);
+  color: #0d1117;
+  padding: 5px 14px;
+  border-radius: 100px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  display: none;
+}
+.trainer-error-overlay.visible { display: block; }
+
+/* Trainer speech bubble */
+.trainer-speech-wrap {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.trainer-speech {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 14px;
+  font-size: 0.85rem;
+  color: var(--text);
+  text-align: center;
+  width: 100%;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.3s ease;
+}
+
+/* ── Camera stage ── */
+.camera-stage {
+  flex: 1;
+  position: relative;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  background: #000;
+  min-height: 0;
+}
+#webcam {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1); /* mirror */
+  display: block;
+}
+#skeleton-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: scaleX(-1);
+  pointer-events: none;
+}
+.camera-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--text-faint);
+  font-size: 0.88rem;
+  background: var(--bg-elevated);
+}
+.camera-placeholder div:first-child { font-size: 2rem; }
+
+.no-person-notice {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(242,73,87,0.85);
+  color: #fff;
+  padding: 6px 14px;
+  border-radius: 100px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* ── Bottom HUD ── */
+.session-hud {
+  border-top: 1px solid var(--border);
+  padding: 12px 20px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--bg);
+}
+.hud-stats {
+  display: flex;
+  justify-content: center;
+  gap: 48px;
+}
+.hud-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.hud-val {
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text);
+}
+.hud-val.accent { color: var(--accent); }
+.hud-lbl {
+  font-size: 0.7rem;
+  color: var(--text-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+/* Form bar */
+.form-bar-wrap {
+  height: 4px;
+  background: var(--bg-elevated);
+  border-radius: 100px;
+  overflow: hidden;
+}
+.form-bar-fill {
+  height: 100%;
+  border-radius: 100px;
+  background: var(--accent);
+  transition: width 0.4s ease, background 0.4s ease;
+}
+
+/* Feedback caption */
+.feedback-caption {
+  text-align: center;
+  font-size: 0.9rem;
+  color: var(--text);
+  min-height: 22px;
+  font-style: italic;
+  transition: opacity 0.3s ease;
+}
+
+/* HUD controls */
+.hud-controls {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* ── Trainer animations ── */
+/* States toggled as data-state on #trainer-stage */
+
+/* Idle – gentle bob */
+[data-state="idle"] .trainer-figure svg {
+  animation: trainer-bob 2.2s ease-in-out infinite;
+}
+/* Demo – squat loop used for demonstration */
+[data-state="demo"] .trainer-figure svg {
+  animation: trainer-squat 1.6s ease-in-out infinite;
+}
+/* Active – subtle pulse */
+[data-state="active"] .trainer-figure svg {
+  animation: trainer-active 0.8s ease-in-out infinite alternate;
+}
+/* Warn – orange flash */
+[data-state="warn"] .trainer-figure svg {
+  animation: trainer-warn 0.5s ease-in-out 3;
+}
+/* Celebrate */
+[data-state="celebrate"] .trainer-figure svg {
+  animation: trainer-celebrate 0.4s ease-in-out 4;
+}
+/* Paused */
+[data-state="paused"] .trainer-figure svg {
+  animation: none;
+  opacity: 0.55;
+}
+/* Complete */
+[data-state="complete"] .trainer-figure svg {
+  animation: trainer-celebrate 0.4s ease-in-out 6;
+}
+
+@keyframes trainer-bob {
+  0%, 100% { transform: translateY(0); }
+  50%       { transform: translateY(-8px); }
+}
+@keyframes trainer-squat {
+  0%, 100% { transform: scaleY(1)   translateY(0); }
+  50%       { transform: scaleY(0.82) translateY(12px); }
+}
+@keyframes trainer-active {
+  from { transform: scale(1); }
+  to   { transform: scale(1.04); }
+}
+@keyframes trainer-warn {
+  0%, 100% { filter: none; }
+  50%       { filter: drop-shadow(0 0 8px var(--warn)); }
+}
+@keyframes trainer-celebrate {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  25%       { transform: translateY(-10px) rotate(-4deg); }
+  75%       { transform: translateY(-10px) rotate(4deg); }
+}
+
+/* Exercise-specific animations on the stage background */
+[data-exercise="squat"][data-state="demo"] .trainer-stage {
+  background: radial-gradient(ellipse at center, #1e3040 0%, var(--bg) 70%);
+}
+[data-exercise="pushup"][data-state="demo"] .trainer-stage {
+  background: radial-gradient(ellipse at center, #1e2840 0%, var(--bg) 70%);
+}
+
+/* ── Responsive ── */
+@media (max-width: 700px) {
+  .split-view {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr 1fr;
+  }
+  .trainer-panel { border-right: none; border-bottom: 1px solid var(--border); }
+  .hud-stats { gap: 28px; }
+  .hud-val { font-size: 1.3rem; }
+}

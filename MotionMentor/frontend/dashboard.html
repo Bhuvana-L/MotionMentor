@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Dashboard – MotionMentor</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body class="app-shell">
+
+<nav class="navbar">
+  <a href="dashboard.html" class="nav-logo">
+    <div class="mark">🏃</div>
+    MotionMentor
+  </a>
+  <div class="nav-links">
+    <a href="dashboard.html" class="active">Home</a>
+    <a href="exercises.html">Exercises</a>
+    <a href="progress.html">Progress</a>
+    <a href="profile.html">Profile</a>
+  </div>
+  <div class="nav-actions">
+    <div class="user-chip" data-user-chip>
+      <div class="avatar" id="user-avatar">?</div>
+      <span id="user-name">—</span>
+    </div>
+    <button class="btn btn-ghost btn-sm" data-logout>Sign Out</button>
+  </div>
+</nav>
+
+<main class="page-body">
+
+  <div id="progression-banner" class="progression-banner">
+    <div class="msg" id="progression-msg">🎉 You've earned enough points to advance to the next level!</div>
+    <div class="actions">
+      <button class="btn btn-primary btn-sm" id="accept-progress-btn">Level Up</button>
+      <button class="btn btn-ghost btn-sm" id="dismiss-progress-btn">Later</button>
+    </div>
+  </div>
+
+  <div class="dashboard-welcome">
+    <h1>Hey, <span id="greeting-name">there</span> 👋</h1>
+    <p class="text-muted mt-4">Here's your training overview.</p>
+  </div>
+
+  <div class="stats-grid" id="stats-grid">
+    <div class="stat-card">
+      <div class="label">Current Level</div>
+      <div class="value" id="stat-level">—</div>
+      <div class="sub" id="stat-points">0 pts</div>
+    </div>
+    <div class="stat-card">
+      <div class="label">Workouts Done</div>
+      <div class="value" id="stat-workouts">0</div>
+    </div>
+    <div class="stat-card">
+      <div class="label">Avg Form Score</div>
+      <div class="value" id="stat-form">—</div>
+    </div>
+    <div class="stat-card">
+      <div class="label">Total Reps</div>
+      <div class="value" id="stat-reps">0</div>
+    </div>
+  </div>
+
+  <div class="dashboard-cta">
+    <div>
+      <h3>Ready to train?</h3>
+      <p>Pick an exercise for today's session.</p>
+    </div>
+    <a href="exercises.html" class="btn btn-primary btn-lg">Start Training</a>
+  </div>
+
+  <div class="section-title">Recent Sessions</div>
+  <div class="history-list" id="history-list">
+    <p class="text-muted" style="font-size:0.88rem">No sessions yet. Complete your first workout to see history here.</p>
+  </div>
+
+</main>
+
+<script src="js/api.js"></script>
+<script src="js/dashboard.js"></script>
+</body>
+</html>

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Workout – MotionMentor</title>
+<link rel="stylesheet" href="css/style.css" />
+<link rel="stylesheet" href="css/workout.css" />
+</head>
+<body class="workout-body">
+
+<!-- ── Top bar ── -->
+<header class="workout-header">
+  <a href="exercises.html" class="btn btn-ghost btn-sm">← Back</a>
+  <div class="workout-title-area">
+    <span id="exercise-title" class="workout-ex-title">Loading…</span>
+    <span id="exercise-level" class="level-badge l1" style="font-size:0.72rem"></span>
+  </div>
+  <button class="btn btn-ghost btn-sm" id="voice-toggle" title="Toggle voice">🔊 Voice</button>
+</header>
+
+<!-- ── Pre-exercise: demo card ── -->
+<div id="demo-card" class="demo-card">
+  <div class="demo-inner">
+    <h2 id="demo-title">Watch first</h2>
+    <p id="demo-instructions" class="text-muted mt-8"></p>
+
+    <!-- Animated human trainer (canvas) -->
+    <div class="demo-trainer-wrap">
+      <canvas id="demo-canvas" class="trainer-canvas demo-canvas" width="200" height="280"></canvas>
+    </div>
+
+    <div class="demo-actions">
+      <button id="watch-demo-btn" class="btn btn-outline btn-lg">▶ Watch Demo</button>
+      <button id="enable-camera-btn" class="btn btn-ghost btn-lg">📷 Enable Camera</button>
+      <button id="begin-session-btn" class="btn btn-primary btn-lg" disabled>Start Exercise</button>
+    </div>
+    <p class="text-muted mt-8" style="font-size:0.8rem" id="demo-hint">Watch the demo, enable your camera, then start.</p>
+  </div>
+</div>
+
+<!-- ── Live session ── -->
+<div id="session-ui" class="session-ui hidden">
+
+  <!-- Side-by-side: trainer | camera -->
+  <div class="split-view">
+
+    <!-- LEFT: Animated human trainer -->
+    <div class="trainer-panel">
+      <div class="panel-label">Trainer</div>
+      <div class="trainer-stage" id="trainer-stage">
+        <canvas id="trainer-canvas" class="trainer-canvas" width="260" height="360"></canvas>
+        <div id="trainer-error-overlay" class="trainer-error-overlay"></div>
+      </div>
+      <div class="trainer-speech-wrap">
+        <div class="trainer-speech" id="trainer-speech"></div>
+      </div>
+    </div>
+
+    <!-- RIGHT: User camera -->
+    <div class="camera-panel">
+      <div class="panel-label">You</div>
+      <div class="camera-stage">
+        <video id="webcam" autoplay playsinline muted></video>
+        <canvas id="skeleton-canvas"></canvas>
+        <canvas id="capture-canvas" class="hidden"></canvas>
+        <div id="camera-placeholder" class="camera-placeholder">
+          <div>📷</div>
+          <div>Camera not enabled</div>
+        </div>
+        <div id="no-person-notice" class="no-person-notice hidden">Step back so your full body is visible</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom HUD -->
+  <div class="session-hud">
+    <div class="hud-stats">
+      <div class="hud-stat">
+        <span class="hud-val" id="stat-reps">0</span>
+        <span class="hud-lbl">Reps</span>
+      </div>
+      <div class="hud-stat">
+        <span class="hud-val accent" id="stat-form">100%</span>
+        <span class="hud-lbl">Form</span>
+      </div>
+      <div class="hud-stat">
+        <span class="hud-val" id="stat-timer">00:00</span>
+        <span class="hud-lbl">Time</span>
+      </div>
+    </div>
+
+    <div class="form-bar-wrap">
+      <div class="form-bar-fill" id="form-bar-fill" style="width:100%"></div>
+    </div>
+
+    <div id="feedback-caption" class="feedback-caption"></div>
+
+    <div class="hud-controls">
+      <button id="pause-btn" class="btn btn-ghost">⏸ Pause</button>
+      <button id="stop-btn"  class="btn btn-danger btn-sm">Stop</button>
+    </div>
+  </div>
+
+</div>
+
+<script src="js/api.js"></script>
+<script src="js/trainer.js"></script>
+<script src="js/workout.js"></script>
+</body>
+</html>

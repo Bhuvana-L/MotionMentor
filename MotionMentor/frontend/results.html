@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Results – MotionMentor</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body class="app-shell">
+
+<nav class="navbar">
+  <a href="dashboard.html" class="nav-logo">
+    <div class="mark">🏃</div>
+    MotionMentor
+  </a>
+  <div class="nav-links">
+    <a href="dashboard.html">Home</a>
+    <a href="exercises.html">Exercises</a>
+    <a href="progress.html">Progress</a>
+    <a href="profile.html">Profile</a>
+  </div>
+  <div class="nav-actions">
+    <button class="btn btn-ghost btn-sm" data-logout>Sign Out</button>
+  </div>
+</nav>
+
+<main class="page-body results-page">
+  <div class="results-card">
+    <div class="results-header">
+      <div class="score-ring" id="score-ring">—</div>
+      <h2 id="result-exercise">Session Complete</h2>
+      <p id="result-meta" class="text-muted mt-4"></p>
+    </div>
+
+    <div class="results-stats">
+      <div class="result-stat">
+        <div class="val" id="r-reps">—</div>
+        <div class="lbl">Total Reps</div>
+      </div>
+      <div class="result-stat">
+        <div class="val" id="r-correct">—</div>
+        <div class="lbl">Clean Reps</div>
+      </div>
+      <div class="result-stat">
+        <div class="val" id="r-form">—</div>
+        <div class="lbl">Form Score</div>
+      </div>
+      <div class="result-stat">
+        <div class="val" id="r-duration">—</div>
+        <div class="lbl">Duration</div>
+      </div>
+    </div>
+
+    <div id="error-card" class="card hidden mt-16">
+      <div class="section-title">Main issue to fix</div>
+      <div id="error-label" style="font-weight:600;margin:8px 0 4px"></div>
+      <p id="error-suggestion" class="text-muted" style="font-size:0.88rem"></p>
+    </div>
+
+    <div id="progression-card" class="card hidden mt-16" style="border-color:rgba(53,224,161,0.3);background:rgba(53,224,161,0.05)">
+      <div style="color:var(--accent);font-weight:600;margin-bottom:6px">🎉 Level up available!</div>
+      <p style="font-size:0.88rem" id="progression-text"></p>
+      <button class="btn btn-primary btn-sm mt-12" id="level-up-btn">Level Up</button>
+    </div>
+
+    <div class="results-actions">
+      <a href="exercises.html" class="btn btn-primary">Train Again</a>
+      <a href="progress.html" class="btn btn-ghost">View Progress</a>
+    </div>
+  </div>
+</main>
+
+<script src="js/api.js"></script>
+<script src="js/results.js"></script>
+</body>
+</html>
