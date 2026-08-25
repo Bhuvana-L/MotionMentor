@@ -1,49 +1,85 @@
 const mongoose = require("mongoose");
 
+const ALL_GOALS = [
+  "general_fitness",
+  "weight_management",
+  "strength",
+  "endurance",
+  "flexibility",
+  "facial_yoga",
+  "stress_relaxation",
+];
+
 /**
- * `key`   – stable machine-readable id used by vision service and frontend
- *           (e.g. "squat", "bicep_curl").
- * `level` – numeric 1/2/3 maps to Beginner / Intermediate / Advanced.
- *           This is the primary organisation axis; category is kept for
- *           filtering/searching but not shown in the main UI.
+ * Exercise model — goal-based, single difficulty target per exercise.
+ *
+ * Key design decisions:
+ *  - `goals[]`     — an exercise can belong to multiple goals
+ *  - `targets`     — single rep/time/set target (no level gating)
+ *  - `repBased`    — false for time-based exercises (plank, stretches, etc.)
+ *  - `category`    — internal body-area tag kept for analytics
+ *  - `cvSupported` — true if the Python vision service can analyse this
+ *                    exercise; false for facial yoga, stretches, etc. where
+ *                    we still count reps but skip MediaPipe analysis.
  */
+
+const targetsSchema = new mongoose.Schema(
+  {
+    reps:        { type: Number },   // used when repBased=true
+    seconds:     { type: Number },   // used when repBased=false
+    sets:        { type: Number, default: 3 },
+    restSeconds: { type: Number, default: 60 },
+    notes:       { type: String },
+  },
+  { _id: false }
+);
+
 const exerciseSchema = new mongoose.Schema(
   {
     key:  { type: String, required: true, unique: true },
     name: { type: String, required: true },
 
-    // Primary organisation: numeric level 1 = Beginner, 2 = Intermediate, 3 = Advanced
-    level: { type: Number, enum: [1, 2, 3], required: true },
+    goals: [{ type: String, enum: ALL_GOALS }],
 
-    // Secondary tag kept for internal filtering / analytics
+    targets: { type: targetsSchema, default: () => ({ reps: 10, sets: 3, restSeconds: 60 }) },
+
     category: {
       type: String,
-      enum: ["cardio", "hiit", "upper_body", "lower_body", "core", "full_body", "mobility"],
+      enum: [
+        "cardio", "hiit", "upper_body", "lower_body", "core",
+        "full_body", "mobility", "face", "relaxation",
+      ],
       required: true,
     },
 
     instructions:  [{ type: String }],
     targetMuscles: [{ type: String }],
     formRules:     [{ type: String }],
-    icon:          { type: String, default: "🏋️" }, // emoji shown on exercise card
+    icon:          { type: String, default: "🏋️" },
 
-    // Reference demo: key references a CSS animation class in trainer.js
     demoAnimation: { type: String },
 
-    // true = rep-counted, false = time-based (plank, wall sit)
     repBased: { type: Boolean, default: true },
 
-    defaultTargets: {
-      reps:        { type: Number },
-      seconds:     { type: Number }, // used when repBased=false
-      sets:        { type: Number, default: 3 },
-      restSeconds: { type: Number, default: 60 },
-    },
+    cvSupported: { type: Boolean, default: true },
 
-    // Pose landmark names the vision service MUST see for this exercise
     requiredLandmarks: [{ type: String }],
   },
-  { timestamps: true }
+  {
+    timestamps: true,
+    toJSON:   { virtuals: true },
+    toObject: { virtuals: true },
+  }
 );
+
+/**
+ * Virtual `defaultTargets` — alias for `targets`.
+ * Kept for compatibility with any code that reads ex.defaultTargets.
+ */
+exerciseSchema.virtual("defaultTargets").get(function () {
+  return this.targets || { reps: 10, seconds: 30, sets: 3, restSeconds: 60 };
+});
+
+exerciseSchema.statics.ALL_GOALS = ALL_GOALS;
 
 module.exports = mongoose.model("Exercise", exerciseSchema);

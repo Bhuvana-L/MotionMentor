@@ -4,6 +4,15 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Dashboard – MotionMentor</title>
+<!-- PWA -->
+<link rel="manifest" href="manifest.json" />
+<meta name="theme-color" content="#c8f135" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="MotionMentor" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
 <link rel="stylesheet" href="css/style.css" />
 </head>
 <body class="app-shell">
@@ -30,25 +39,14 @@
 
 <main class="page-body">
 
-  <div id="progression-banner" class="progression-banner">
-    <div class="msg" id="progression-msg">🎉 You've earned enough points to advance to the next level!</div>
-    <div class="actions">
-      <button class="btn btn-primary btn-sm" id="accept-progress-btn">Level Up</button>
-      <button class="btn btn-ghost btn-sm" id="dismiss-progress-btn">Later</button>
-    </div>
-  </div>
-
+  <!-- Welcome -->
   <div class="dashboard-welcome">
-    <h1>Hey, <span id="greeting-name">there</span> 👋</h1>
+    <h1>Hey, <span id="greeting-name" style="color:var(--accent)">there</span> 👋</h1>
     <p class="text-muted mt-4">Here's your training overview.</p>
   </div>
 
+  <!-- Stats grid -->
   <div class="stats-grid" id="stats-grid">
-    <div class="stat-card">
-      <div class="label">Current Level</div>
-      <div class="value" id="stat-level">—</div>
-      <div class="sub" id="stat-points">0 pts</div>
-    </div>
     <div class="stat-card">
       <div class="label">Workouts Done</div>
       <div class="value" id="stat-workouts">0</div>
@@ -63,17 +61,23 @@
     </div>
   </div>
 
+  <!-- CTA -->
   <div class="dashboard-cta">
     <div>
       <h3>Ready to train?</h3>
-      <p>Pick an exercise for today's session.</p>
+      <p>Pick an exercise and let the AI coach guide your form.</p>
     </div>
-    <a href="exercises.html" class="btn btn-primary btn-lg">Start Training</a>
+    <a href="exercises.html" class="btn btn-primary btn-lg">Start Training →</a>
   </div>
 
-  <div class="section-title">Recent Sessions</div>
+  <!-- Goal progress -->
+  <div class="section-title" style="margin-top:36px">Goal Activity</div>
+  <div class="goal-progress-grid" id="goal-progress-grid"></div>
+
+  <!-- Recent sessions -->
+  <div class="section-title" style="margin-top:36px">Recent Sessions</div>
   <div class="history-list" id="history-list">
-    <p class="text-muted" style="font-size:0.88rem">No sessions yet. Complete your first workout to see history here.</p>
+    <p class="text-muted" style="font-size:.86rem">No sessions yet. <a href="exercises.html" style="color:var(--accent)">Start your first workout →</a></p>
   </div>
 
 </main>

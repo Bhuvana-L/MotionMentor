@@ -43,10 +43,26 @@ SESSIONS = {}
 FEEDBACK_COOLDOWN_SECONDS = 4  # avoid repeating the same cue every frame
 
 EXERCISE_LIST = [
+    # General Fitness / Strength / Weight Management / Endurance
     "squat", "pushup", "lunge", "jumping_jack", "high_knees",
-    "mountain_climber", "bicep_curl", "shoulder_press", "plank", "glute_bridge",
-    "calf_raise", "wall_sit", "burpee", "sit_up", "crunch",
+    "mountain_climber", "plank", "glute_bridge", "calf_raise",
+    "burpee", "jump_squat", "skater_jump", "step_up", "marching_in_place",
+    "incline_pushup", "wall_sit", "pike_pushup", "tricep_dip",
+    "butt_kicks", "skater_step", "bird_dog",
+    # Legacy / extra
+    "bicep_curl", "shoulder_press", "sit_up", "crunch",
 ]
+
+# Exercise keys that are CV-supported but don't have a dedicated rep-counter
+# handler — they still get pose analysis and form scoring, just no rep state machine.
+GENERIC_COUNTER_EXERCISES = {
+    k for k in EXERCISE_LIST
+    if k not in {
+        "squat", "pushup", "lunge", "bicep_curl", "shoulder_press",
+        "jumping_jack", "high_knees", "mountain_climber", "glute_bridge",
+        "calf_raise", "wall_sit", "burpee", "sit_up", "crunch", "plank",
+    }
+}
 
 
 @app.route("/health", methods=["GET"])
@@ -58,12 +74,13 @@ def health():
 def session_start():
     data = request.get_json(force=True)
     session_id = data.get("session_id")
-    exercise = data.get("exercise")
+    exercise   = data.get("exercise", "")
     difficulty = data.get("difficulty", "beginner")
 
-    if not session_id or exercise not in EXERCISE_LIST:
-        return jsonify({"error": "invalid_session_or_exercise"}), 400
+    if not session_id or not exercise:
+        return jsonify({"error": "session_id and exercise are required"}), 400
 
+    # Accept any exercise key — unknown ones get a generic rep counter
     SESSIONS[session_id] = {
         "exercise": exercise,
         "difficulty": difficulty,

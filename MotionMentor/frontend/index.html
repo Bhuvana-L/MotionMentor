@@ -4,39 +4,90 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>MotionMentor – AI Exercise Coach</title>
+<!-- PWA -->
+<link rel="manifest" href="manifest.json" />
+<meta name="theme-color" content="#c8f135" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="MotionMentor" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<meta name="description" content="Real-time AI-powered fitness coaching using your webcam" />
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
 <link rel="stylesheet" href="css/style.css" />
 </head>
-<body>
+<body class="landing-body">
 
-<nav class="navbar">
+<!-- ── Nav ── -->
+<nav class="landing-nav">
   <a href="index.html" class="nav-logo">
     <div class="mark">🏃</div>
     MotionMentor
   </a>
+  <div class="nav-links">
+    <a href="#features">Features</a>
+    <a href="#how">How it works</a>
+  </div>
   <div class="nav-actions">
-    <a href="login.html" class="btn btn-ghost btn-sm">Sign In</a>
-    <a href="signup.html" class="btn btn-primary btn-sm">Start Training</a>
+    <a href="login.html"  class="btn btn-ghost btn-sm">Sign In</a>
+    <a href="signup.html" class="btn btn-primary btn-sm">Get Started</a>
   </div>
 </nav>
 
-<section class="landing-hero">
-  <div class="eyebrow">✦ AI-Powered Exercise Coach</div>
-  <h1>Your trainer watches.<br><span>Real-time form correction.</span></h1>
-  <p>An animated coach demonstrates each exercise while computer vision analyzes your movement and guides you to perfect form.</p>
-  <div class="hero-actions">
-    <a href="signup.html" class="btn btn-primary btn-lg">Start Training Free</a>
-    <a href="login.html" class="btn btn-ghost btn-lg">Sign In</a>
+<!-- ── Hero ── -->
+<section class="hero">
+  <div class="hero-left">
+    <div class="hero-eyebrow">✦ AI-Powered Exercise Coach</div>
+    <h1>Train smarter.<br><span class="hl">Real-time form</span><br>correction.</h1>
+    <p>An animated trainer demonstrates every exercise while computer vision tracks your movement and corrects your form — rep by rep.</p>
+    <div class="hero-actions">
+      <a href="signup.html" class="btn btn-primary btn-lg">Start Training Free</a>
+      <a href="login.html"  class="btn btn-ghost btn-lg">Sign In →</a>
+    </div>
+  </div>
+
+  <div class="hero-visual">
+    <div class="hero-visual-badge">LIVE ANALYSIS</div>
+    <img src="motionmentorland.gif" alt="MotionMentor live demo" class="hero-visual-gif" />
+    <div class="hero-visual-tag">
+      <div class="tag-title">Form Score — Squat</div>
+      <div class="tag-sub">Knees tracking perfectly over toes</div>
+      <div class="tag-score">94<span style="font-size:1rem;font-weight:500;color:var(--text-muted)">%</span></div>
+    </div>
   </div>
 </section>
 
-<section class="features-section">
-  <div class="section-label">How it works</div>
-  <h2>Coaching that actually watches you</h2>
+<!-- ── Stats row ── -->
+<div class="hero-stats">
+  <div class="hero-stat-item">
+    <div class="num">7+</div>
+    <div class="lbl">Goal Categories</div>
+  </div>
+  <div class="hero-stat-item">
+    <div class="num">50+</div>
+    <div class="lbl">Exercises</div>
+  </div>
+  <div class="hero-stat-item">
+    <div class="num">3</div>
+    <div class="lbl">Difficulty Levels</div>
+  </div>
+  <div class="hero-stat-item">
+    <div class="num">30fps</div>
+    <div class="lbl">Real-time Analysis</div>
+  </div>
+</div>
+
+<!-- ── Features ── -->
+<section class="features" id="features">
+  <div class="features-header">
+    <div class="features-eyebrow">What you get</div>
+    <h2>Coaching that actually watches you</h2>
+  </div>
   <div class="features-grid">
-    <div class="feature-card">
+    <div class="feature-card highlighted">
       <div class="feature-icon">🎯</div>
       <h3>Level-based progression</h3>
-      <p>Start at Level 1 and unlock harder exercises as your form and consistency improve.</p>
+      <p>Start at Level 1 — Beginner and unlock harder exercises as your form and consistency improve.</p>
     </div>
     <div class="feature-card">
       <div class="feature-icon">🤸</div>
@@ -44,62 +95,84 @@
       <p>Watch the reference movement demonstrated before every exercise so you know exactly what to do.</p>
     </div>
     <div class="feature-card">
-      <div class="feature-icon">�️</div>
+      <div class="feature-icon">📷</div>
       <h3>Real-time vision</h3>
-      <p>MediaPipe Pose tracks your body 30 frames/sec and compares your movement to the reference.</p>
+      <p>MediaPipe Pose tracks your body 30 frames/sec and compares your movement to the reference in real time.</p>
     </div>
     <div class="feature-card">
-      <div class="feature-icon">�️</div>
+      <div class="feature-icon">💬</div>
       <h3>Specific corrections</h3>
-      <p>Not "bad form" — instead: "Your knees are moving inward" or "Go a little deeper".</p>
+      <p>Not just "bad form" — "Your knees are caving in" or "Go a little deeper." Actionable, precise feedback.</p>
     </div>
     <div class="feature-card">
-      <div class="feature-icon">�</div>
+      <div class="feature-icon">📊</div>
       <h3>Form scoring</h3>
-      <p>Every rep is scored. Track improvement over sessions and see which exercises need work.</p>
+      <p>Every rep is scored 0–100. Track improvement over sessions and see which exercises need the most work.</p>
     </div>
     <div class="feature-card">
-      <div class="feature-icon">�</div>
-      <h3>Unlock levels</h3>
-      <p>Complete Level 1 exercises with good form to unlock Level 2, then Level 3.</p>
+      <div class="feature-icon">🏆</div>
+      <h3>7 goal categories</h3>
+      <p>General fitness, weight management, strength, endurance, flexibility, face workout, and stress relief.</p>
     </div>
   </div>
 </section>
 
-<section class="how-section">
-  <div class="section-label">The experience</div>
+<!-- ── How it works ── -->
+<section class="steps-section" id="how">
+  <div class="features-eyebrow">The experience</div>
   <h2>Simple by design</h2>
-  <div class="steps-row">
-    <div class="step">
+  <div class="steps-grid">
+    <div class="step-item">
       <div class="step-num">1</div>
-      <h3>Choose level</h3>
-      <p>Pick your current level</p>
+      <h3>Choose your goal</h3>
+      <p>Pick from 7 training categories</p>
     </div>
-    <div class="step">
+    <div class="step-item">
       <div class="step-num">2</div>
-      <h3>Watch trainer</h3>
-      <p>See the correct movement</p>
+      <h3>Watch the trainer</h3>
+      <p>See the correct movement first</p>
     </div>
-    <div class="step">
+    <div class="step-item">
       <div class="step-num">3</div>
       <h3>Perform it</h3>
-      <p>Camera watches you</p>
+      <p>Camera watches your movement</p>
     </div>
-    <div class="step">
+    <div class="step-item">
       <div class="step-num">4</div>
       <h3>Get coached</h3>
-      <p>AI finds your mistakes</p>
+      <p>AI finds and names your mistakes</p>
     </div>
-    <div class="step">
+    <div class="step-item">
       <div class="step-num">5</div>
-      <h3>Progress</h3>
-      <p>Unlock next level</p>
+      <h3>Unlock levels</h3>
+      <p>Progress to harder exercises</p>
     </div>
   </div>
 </section>
 
+<!-- ── CTA ── -->
+<section class="cta-section">
+  <div class="cta-left">
+    <h2>Let's work on your<br><span>next level</span></h2>
+    <p>Join and start training with real-time AI coaching today. No equipment needed.</p>
+  </div>
+  <div class="cta-right">
+    <a href="signup.html" class="btn btn-primary btn-lg">Start Training Free</a>
+    <span style="font-size:.78rem;color:var(--text-faint);text-align:center">No credit card required</span>
+  </div>
+</section>
+
+<!-- ── Footer ── -->
 <footer class="landing-footer">
-  © 2026 MotionMentor · AI Exercise Coach
+  <div class="footer-logo">
+    <div class="mark" style="width:24px;height:24px;border-radius:6px;background:var(--accent);display:flex;align-items:center;justify-content:center;font-size:.75rem;color:#0a0a0a">🏃</div>
+    MotionMentor
+  </div>
+  <span>© 2026 MotionMentor · AI Exercise Coach</span>
+  <div style="display:flex;gap:20px">
+    <a href="login.html"  style="color:var(--text-faint)">Sign In</a>
+    <a href="signup.html" style="color:var(--text-faint)">Sign Up</a>
+  </div>
 </footer>
 
 </body>

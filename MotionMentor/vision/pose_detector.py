@@ -1,122 +1,114 @@
 """
 pose_detector.py
-Wraps MediaPipe Pose to extract ALL 33 body landmarks from a video frame.
-Sends complete landmark data to frontend for accurate full-body skeleton.
+Wraps MediaPipe Pose Landmarker (Tasks API) — works on mediapipe 0.10.x
+with Python 3.12, avoiding the legacy solution_base protobuf crash.
 """
 
 import base64
 import math
+import os
 import numpy as np
 import cv2
+
 import mediapipe as mp
+from mediapipe.tasks import python as mp_tasks
+from mediapipe.tasks.python import vision as mp_vision
+from mediapipe.tasks.python.components.containers import landmark as mp_landmark
 
-mp_pose   = mp.solutions.pose
-mp_drawing = mp.solutions.drawing_utils
+# All 33 landmark names in MediaPipe order
+LANDMARK_NAMES = [
+    "nose",
+    "left_eye_inner","left_eye","left_eye_outer",
+    "right_eye_inner","right_eye","right_eye_outer",
+    "left_ear","right_ear",
+    "mouth_left","mouth_right",
+    "left_shoulder","right_shoulder",
+    "left_elbow","right_elbow",
+    "left_wrist","right_wrist",
+    "left_pinky","right_pinky",
+    "left_index","right_index",
+    "left_thumb","right_thumb",
+    "left_hip","right_hip",
+    "left_knee","right_knee",
+    "left_ankle","right_ankle",
+    "left_heel","right_heel",
+    "left_foot_index","right_foot_index",
+]
 
-# All 33 MediaPipe landmarks by name
-ALL_LANDMARKS = {
-    "nose":                  mp_pose.PoseLandmark.NOSE,
-    "left_eye_inner":        mp_pose.PoseLandmark.LEFT_EYE_INNER,
-    "left_eye":              mp_pose.PoseLandmark.LEFT_EYE,
-    "left_eye_outer":        mp_pose.PoseLandmark.LEFT_EYE_OUTER,
-    "right_eye_inner":       mp_pose.PoseLandmark.RIGHT_EYE_INNER,
-    "right_eye":             mp_pose.PoseLandmark.RIGHT_EYE,
-    "right_eye_outer":       mp_pose.PoseLandmark.RIGHT_EYE_OUTER,
-    "left_ear":              mp_pose.PoseLandmark.LEFT_EAR,
-    "right_ear":             mp_pose.PoseLandmark.RIGHT_EAR,
-    "mouth_left":            mp_pose.PoseLandmark.MOUTH_LEFT,
-    "mouth_right":           mp_pose.PoseLandmark.MOUTH_RIGHT,
-    "left_shoulder":         mp_pose.PoseLandmark.LEFT_SHOULDER,
-    "right_shoulder":        mp_pose.PoseLandmark.RIGHT_SHOULDER,
-    "left_elbow":            mp_pose.PoseLandmark.LEFT_ELBOW,
-    "right_elbow":           mp_pose.PoseLandmark.RIGHT_ELBOW,
-    "left_wrist":            mp_pose.PoseLandmark.LEFT_WRIST,
-    "right_wrist":           mp_pose.PoseLandmark.RIGHT_WRIST,
-    "left_pinky":            mp_pose.PoseLandmark.LEFT_PINKY,
-    "right_pinky":           mp_pose.PoseLandmark.RIGHT_PINKY,
-    "left_index":            mp_pose.PoseLandmark.LEFT_INDEX,
-    "right_index":           mp_pose.PoseLandmark.RIGHT_INDEX,
-    "left_thumb":            mp_pose.PoseLandmark.LEFT_THUMB,
-    "right_thumb":           mp_pose.PoseLandmark.RIGHT_THUMB,
-    "left_hip":              mp_pose.PoseLandmark.LEFT_HIP,
-    "right_hip":             mp_pose.PoseLandmark.RIGHT_HIP,
-    "left_knee":             mp_pose.PoseLandmark.LEFT_KNEE,
-    "right_knee":            mp_pose.PoseLandmark.RIGHT_KNEE,
-    "left_ankle":            mp_pose.PoseLandmark.LEFT_ANKLE,
-    "right_ankle":           mp_pose.PoseLandmark.RIGHT_ANKLE,
-    "left_heel":             mp_pose.PoseLandmark.LEFT_HEEL,
-    "right_heel":            mp_pose.PoseLandmark.RIGHT_HEEL,
-    "left_foot_index":       mp_pose.PoseLandmark.LEFT_FOOT_INDEX,
-    "right_foot_index":      mp_pose.PoseLandmark.RIGHT_FOOT_INDEX,
-}
-
-# Subset used for form analysis / rep counting (same as before)
 ANALYSIS_LANDMARKS = {
-    "nose", "left_shoulder", "right_shoulder",
-    "left_elbow", "right_elbow", "left_wrist", "right_wrist",
-    "left_hip", "right_hip", "left_knee", "right_knee",
-    "left_ankle", "right_ankle",
+    "nose","left_shoulder","right_shoulder",
+    "left_elbow","right_elbow","left_wrist","right_wrist",
+    "left_hip","right_hip","left_knee","right_knee",
+    "left_ankle","right_ankle",
 }
+
+_MODEL_PATH = os.path.join(os.path.dirname(__file__), "pose_landmarker_full.task")
 
 
 class PoseDetector:
-    def __init__(self, min_detection_confidence=0.65, min_tracking_confidence=0.65):
-        self.pose = mp_pose.Pose(
-            static_image_mode=False,
-            model_complexity=2,          # use highest accuracy model
-            smooth_landmarks=True,
-            enable_segmentation=False,
-            min_detection_confidence=min_detection_confidence,
+    def __init__(self, min_detection_confidence=0.55, min_tracking_confidence=0.55):
+        base_options = mp_tasks.BaseOptions(model_asset_path=_MODEL_PATH)
+        options = mp_vision.PoseLandmarkerOptions(
+            base_options=base_options,
+            output_segmentation_masks=False,
+            min_pose_detection_confidence=min_detection_confidence,
+            min_pose_presence_confidence=min_detection_confidence,
             min_tracking_confidence=min_tracking_confidence,
+            num_poses=1,
+            running_mode=mp_vision.RunningMode.IMAGE,
         )
+        self._landmarker = mp_vision.PoseLandmarker.create_from_options(options)
 
     @staticmethod
     def decode_base64_image(b64_string):
         if "," in b64_string:
             b64_string = b64_string.split(",", 1)[1]
         img_bytes = base64.b64decode(b64_string)
-        np_arr   = np.frombuffer(img_bytes, np.uint8)
-        frame    = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
-        return frame
+        np_arr    = np.frombuffer(img_bytes, np.uint8)
+        return cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
 
     def process(self, frame_bgr):
         """
-        Run pose estimation on a BGR frame.
-        Returns dict with:
-          - 'all':      all 33 landmarks {name: {x,y,z,visibility}}
-          - 'analysis': subset used for form analysis (backwards compat)
-        Or None if no person detected.
+        Run pose estimation.
+        Returns dict with 'all' (33 landmarks) and 'analysis' (subset),
+        or None if no person detected.
         """
         if frame_bgr is None:
             return None
+
         frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-        results   = self.pose.process(frame_rgb)
-        if not results.pose_landmarks:
+        mp_image  = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame_rgb)
+        result    = self._landmarker.detect(mp_image)
+
+        if not result.pose_landmarks or len(result.pose_landmarks) == 0:
             return None
 
+        # Use world landmarks for visibility, normalised for x/y
+        norm_lms  = result.pose_landmarks[0]
+
         all_lm = {}
-        for name, idx in ALL_LANDMARKS.items():
-            lm = results.pose_landmarks.landmark[idx]
+        for i, name in enumerate(LANDMARK_NAMES):
+            if i >= len(norm_lms):
+                continue
+            lm = norm_lms[i]
             all_lm[name] = {
-                "x": round(lm.x, 5),
-                "y": round(lm.y, 5),
-                "z": round(lm.z, 5),
-                "visibility": round(lm.visibility, 3),
+                "x":          round(float(lm.x), 5),
+                "y":          round(float(lm.y), 5),
+                "z":          round(float(lm.z), 5),
+                "visibility": round(float(getattr(lm, "visibility", 1.0)), 3),
             }
 
-        # Subset for form / rep analysis
         analysis_lm = {k: v for k, v in all_lm.items() if k in ANALYSIS_LANDMARKS}
-
         return {"all": all_lm, "analysis": analysis_lm}
 
     def close(self):
-        self.pose.close()
+        self._landmarker.close()
 
 
-# ── Geometry helpers ─────────────────────────────────────────────────────────
+# ── Geometry helpers ──────────────────────────────────────────────────────────
 
 def calculate_angle(a, b, c):
-    """Angle at b formed by a-b-c, in degrees."""
+    """Angle at b formed by a–b–c, in degrees."""
     a = np.array([a["x"], a["y"]])
     b = np.array([b["x"], b["y"]])
     c = np.array([c["x"], c["y"]])
@@ -145,8 +137,8 @@ def average_visibility(landmarks, names):
     return sum(vis) / len(vis) if vis else 0
 
 
-# Attach as static methods on PoseDetector for backwards compat
-PoseDetector.calculate_angle    = staticmethod(calculate_angle)
+# Attach as static methods for backward-compat
+PoseDetector.calculate_angle     = staticmethod(calculate_angle)
 PoseDetector.vertical_lean_angle = staticmethod(vertical_lean_angle)
 PoseDetector.euclidean_distance  = staticmethod(euclidean_distance)
 PoseDetector.midpoint            = staticmethod(midpoint)

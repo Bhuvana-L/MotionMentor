@@ -4,108 +4,138 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Workout – MotionMentor</title>
+<!-- PWA -->
+<link rel="manifest" href="manifest.json" />
+<meta name="theme-color" content="#c8f135" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="MotionMentor" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
 <link rel="stylesheet" href="css/style.css" />
 <link rel="stylesheet" href="css/workout.css" />
 </head>
 <body class="workout-body">
 
-<!-- ── Top bar ── -->
+<!-- ══ TOP BAR ══════════════════════════════════════════════════ -->
 <header class="workout-header">
   <a href="exercises.html" class="btn btn-ghost btn-sm">← Back</a>
   <div class="workout-title-area">
     <span id="exercise-title" class="workout-ex-title">Loading…</span>
-    <span id="exercise-level" class="level-badge l1" style="font-size:0.72rem"></span>
   </div>
-  <button class="btn btn-ghost btn-sm" id="voice-toggle" title="Toggle voice">🔊 Voice</button>
+  <button class="btn btn-ghost btn-sm" id="voice-toggle">🔊 Voice</button>
 </header>
 
-<!-- ── Pre-exercise: demo card ── -->
+<!-- ══ PHASE 1 — DEMO CARD ══════════════════════════════════════ -->
 <div id="demo-card" class="demo-card">
   <div class="demo-inner">
-    <h2 id="demo-title">Watch first</h2>
-    <p id="demo-instructions" class="text-muted mt-8"></p>
+    <div class="demo-top-badge">WATCH FIRST</div>
 
-    <!-- Animated human trainer (canvas) -->
-    <div class="demo-trainer-wrap">
-      <canvas id="demo-canvas" class="trainer-canvas demo-canvas" width="200" height="280"></canvas>
+    <div class="demo-split">
+
+      <!-- GIF panel -->
+      <div class="demo-trainer-wrap">
+        <div class="demo-gif-wrap" id="demo-gif-wrap" style="position:relative;">
+          <!-- GIF injected here by trainer.js -->
+          <div class="gif-spinner">Loading…</div>
+        </div>
+        <div class="demo-trainer-label">Live Demo</div>
+      </div>
+
+      <!-- Info panel -->
+      <div class="demo-info">
+        <h2 id="demo-title">Loading…</h2>
+        <p id="demo-instructions" class="text-muted mt-8"></p>
+        <div id="demo-targets"></div>
+        <div id="demo-form-rules"></div>
+      </div>
     </div>
 
     <div class="demo-actions">
-      <button id="watch-demo-btn" class="btn btn-outline btn-lg">▶ Watch Demo</button>
-      <button id="enable-camera-btn" class="btn btn-ghost btn-lg">📷 Enable Camera</button>
-      <button id="begin-session-btn" class="btn btn-primary btn-lg" disabled>Start Exercise</button>
+      <button id="watch-demo-btn"    class="btn btn-outline btn-lg">▶ Watch Demo</button>
+      <button id="enable-camera-btn" class="btn btn-ghost   btn-lg">📷 Enable Camera</button>
+      <button id="begin-session-btn" class="btn btn-primary btn-lg" disabled>Start Exercise →</button>
     </div>
-    <p class="text-muted mt-8" style="font-size:0.8rem" id="demo-hint">Watch the demo, enable your camera, then start.</p>
+    <p class="demo-hint" id="demo-hint">Enable your camera, then click Start.</p>
   </div>
 </div>
 
-<!-- ── Live session ── -->
+<!-- ══ PHASE 2 — LIVE SESSION ════════════════════════════════════ -->
 <div id="session-ui" class="session-ui hidden">
 
-  <!-- Side-by-side: trainer | camera -->
   <div class="split-view">
 
-    <!-- LEFT: Animated human trainer -->
+    <!-- LEFT — Exercise GIF -->
     <div class="trainer-panel">
-      <div class="panel-label">Trainer</div>
+      <div class="panel-label">🎬 Exercise Demo</div>
       <div class="trainer-stage" id="trainer-stage">
-        <canvas id="trainer-canvas" class="trainer-canvas" width="260" height="360"></canvas>
+        <div id="session-gif-wrap" class="session-gif-wrap"></div>
         <div id="trainer-error-overlay" class="trainer-error-overlay"></div>
       </div>
       <div class="trainer-speech-wrap">
-        <div class="trainer-speech" id="trainer-speech"></div>
+        <div class="trainer-avatar-dot"></div>
+        <div class="trainer-speech" id="trainer-speech">Get ready…</div>
       </div>
     </div>
 
-    <!-- RIGHT: User camera -->
+    <!-- RIGHT — Camera with skeleton -->
     <div class="camera-panel">
-      <div class="panel-label">You</div>
-      <div class="camera-stage">
+      <div class="panel-label">📷 You</div>
+      <div class="camera-stage" id="camera-stage">
         <video id="webcam" autoplay playsinline muted></video>
         <canvas id="skeleton-canvas"></canvas>
-        <canvas id="capture-canvas" class="hidden"></canvas>
+        <!-- Face workout canvas — shown instead of skeleton-canvas for face exercises -->
+        <canvas id="face-canvas" style="display:none;position:absolute;top:0;left:0;width:100%;height:100%"></canvas>
+        <canvas id="capture-canvas" style="display:none"></canvas>
         <div id="camera-placeholder" class="camera-placeholder">
-          <div>📷</div>
-          <div>Camera not enabled</div>
+          <span style="font-size:2rem">📷</span>
+          <span>Camera not enabled</span>
         </div>
-        <div id="no-person-notice" class="no-person-notice hidden">Step back so your full body is visible</div>
+        <div id="no-person-notice" class="no-person-notice hidden">
+          Step back — full body must be visible
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- Bottom HUD -->
+  <!-- HUD -->
   <div class="session-hud">
     <div class="hud-stats">
       <div class="hud-stat">
-        <span class="hud-val" id="stat-reps">0</span>
+        <span class="hud-val"        id="stat-reps">0</span>
         <span class="hud-lbl">Reps</span>
       </div>
       <div class="hud-stat">
-        <span class="hud-val accent" id="stat-form">100%</span>
+        <span class="hud-val accent" id="stat-correct">0</span>
+        <span class="hud-lbl">Clean</span>
+      </div>
+      <div class="hud-stat">
+        <span class="hud-val"        id="stat-form">100%</span>
         <span class="hud-lbl">Form</span>
       </div>
       <div class="hud-stat">
-        <span class="hud-val" id="stat-timer">00:00</span>
+        <span class="hud-val"        id="stat-timer">00:00</span>
         <span class="hud-lbl">Time</span>
       </div>
     </div>
-
     <div class="form-bar-wrap">
       <div class="form-bar-fill" id="form-bar-fill" style="width:100%"></div>
     </div>
-
     <div id="feedback-caption" class="feedback-caption"></div>
-
     <div class="hud-controls">
-      <button id="pause-btn" class="btn btn-ghost">⏸ Pause</button>
-      <button id="stop-btn"  class="btn btn-danger btn-sm">Stop</button>
+      <button id="tap-rep-btn" class="btn btn-accent btn-lg hidden">👆 Tap each rep</button>
+      <button id="pause-btn"   class="btn btn-dark btn-sm">⏸ Pause</button>
+      <button id="stop-btn"    class="btn btn-danger btn-sm">■ Finish</button>
     </div>
   </div>
 
 </div>
 
+<!-- MediaPipe Tasks Vision is loaded dynamically inside face-workout.js -->
 <script src="js/api.js"></script>
 <script src="js/trainer.js"></script>
+<script src="js/face-workout.js"></script>
 <script src="js/workout.js"></script>
 </body>
 </html>

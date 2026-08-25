@@ -4,6 +4,15 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Progress – MotionMentor</title>
+<!-- PWA -->
+<link rel="manifest" href="manifest.json" />
+<meta name="theme-color" content="#c8f135" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="MotionMentor" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
 <link rel="stylesheet" href="css/style.css" />
 </head>
 <body class="app-shell">
@@ -29,22 +38,20 @@
 </nav>
 
 <main class="page-body">
+
   <div class="page-header">
     <h1>Progress</h1>
     <p>Your training history and improvement over time.</p>
   </div>
 
+  <!-- Stats -->
   <div class="stats-grid">
-    <div class="stat-card">
-      <div class="label">Current Level</div>
-      <div class="value" id="p-level">—</div>
-    </div>
     <div class="stat-card">
       <div class="label">Total Workouts</div>
       <div class="value" id="p-workouts">0</div>
     </div>
     <div class="stat-card">
-      <div class="label">Avg Form</div>
+      <div class="label">Avg Form Score</div>
       <div class="value" id="p-form">—</div>
     </div>
     <div class="stat-card">
@@ -53,6 +60,7 @@
     </div>
   </div>
 
+  <!-- Charts -->
   <div class="progress-grid">
     <div class="chart-container">
       <h3>Weekly Activity</h3>
@@ -61,17 +69,17 @@
     <div class="chart-container">
       <h3>Personal Bests</h3>
       <div class="bests-list" id="bests-list">
-        <p class="text-muted" style="font-size:0.85rem">No data yet.</p>
+        <p class="text-muted" style="font-size:.85rem">No data yet.</p>
       </div>
     </div>
   </div>
 
-  <div class="mt-24">
-    <div class="section-title">Recent Sessions</div>
-    <div class="history-list" id="history-list">
-      <p class="text-muted" style="font-size:0.88rem">No sessions yet.</p>
-    </div>
+  <!-- History -->
+  <div class="section-title" style="margin-top:36px">Recent Sessions</div>
+  <div class="history-list" id="history-list">
+    <p class="text-muted" style="font-size:.86rem">No sessions yet.</p>
   </div>
+
 </main>
 
 <script src="js/api.js"></script>

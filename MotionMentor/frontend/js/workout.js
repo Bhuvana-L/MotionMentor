@@ -1,49 +1,55 @@
 /**
- * workout.js  –  Live exercise session orchestrator
+ * workout.js – Full workout session orchestrator
  *
  * Flow:
- *  1. Load exercise data from API
- *  2. Show demo card → trainer animates exercise → user watches
- *  3. User enables camera (getUserMedia)
- *  4. User clicks "Start Exercise"
- *  5. POST /vision/session/start
- *  6. Trainer countdown → begin
- *  7. Every 500ms: capture frame → POST /vision/analyze-frame
- *  8. Draw MediaPipe skeleton overlay on canvas
- *  9. Update HUD (reps, form%, timer, feedback)
- * 10. Auto-finish on target reps/time or user stops
- * 11. POST /vision/session/end → store result → redirect to results.html
+ *  PHASE 1 — Demo card: trainer animates, user reads instructions
+ *  PHASE 2 — Live session: split-view trainer ↔ camera,
+ *             frame analysis, skeleton drawing, rep counting,
+ *             LLM voice coaching, auto-finish
  */
-
 Auth.requireAuth();
 
+/* ── URL params ──────────────────────────────────────────────── */
 const params      = new URLSearchParams(window.location.search);
 const exerciseKey = params.get("exercise");
-if (!exerciseKey) window.location.href = "exercises.html";
+const goalParam   = params.get("goal") || null;
+if (!exerciseKey) { window.location.href = "exercises.html"; }
 
-const sessionId = `${Auth.getUser().id}-${Date.now()}`;
+const sessionId = `${(Auth.getUser()?.id || "u")}-${Date.now()}`;
 
-// DOM refs
-const webcamEl       = document.getElementById("webcam");
-const skeletonCanvas = document.getElementById("skeleton-canvas");
-const captureCanvas  = document.getElementById("capture-canvas");
-const skCtx          = skeletonCanvas?.getContext("2d");
-const capCtx         = captureCanvas?.getContext("2d");
-const camPlaceholder = document.getElementById("camera-placeholder");
-const feedbackEl     = document.getElementById("feedback-caption");
-const formBarFill    = document.getElementById("form-bar-fill");
-const noPerson       = document.getElementById("no-person-notice");
+/* ── DOM refs ────────────────────────────────────────────────── */
+const $ = id => document.getElementById(id);
 
-// Trainer
+// Phase 1
+const demoCard        = $("demo-card");
+const watchDemoBtn    = $("watch-demo-btn");
+const enableCamBtn    = $("enable-camera-btn");
+const beginBtn        = $("begin-session-btn");
+const demoHint        = $("demo-hint");
+
+// Phase 2 — session
+const sessionUI       = $("session-ui");
+const webcamEl        = $("webcam");
+const skeletonCanvas  = $("skeleton-canvas");
+const captureCanvas   = $("capture-canvas");
+const camPlaceholder  = $("camera-placeholder");
+const noPersonNotice  = $("no-person-notice");
+const feedbackCaption = $("feedback-caption");
+const formBarFill     = $("form-bar-fill");
+const trainerErrOvl   = $("trainer-error-overlay");
+
+const skCtx  = skeletonCanvas?.getContext("2d");
+const capCtx = captureCanvas?.getContext("2d");
+
+/* ── Trainer ─────────────────────────────────────────────────── */
 const trainer = new Trainer({
-  speechEl:     document.getElementById("trainer-speech"),
-  stageEl:      document.getElementById("trainer-stage"),
-  voiceToggleEl: document.getElementById("voice-toggle"),
-});
-
-// State
+  speechEl:      $("trainer-speech"),
+  stageEl:       $("trainer-stage"),
+  voiceToggleEl: $("voice-toggle"),
+});/* ── State ───────────────────────────────────────────────────── */
 let exercise      = null;
-let stream        = null;
+let targets       = null;
+let mediaStream   = null;
 let analyzeTimer  = null;
 let clockTimer    = null;
 let elapsed       = 0;
@@ -54,11 +60,462 @@ let targetReps    = 10;
 let cameraReady   = false;
 let demoWatched   = false;
 
-// Human-readable form error labels shown on trainer panel and video overlay
-const ERROR_LABEL_MAP = {
+// Non-CV manual tracking
+let manualReps    = 0;   // tapped reps for non-CV rep-based exercises
+let manualScore   = 85;  // default form score for non-CV sessions (no CV feedback)
+
+// Face workout module instance (only used for category === "face")
+let faceWorkout   = null;
+
+/* ════════════════════════════════════════════════════════════════
+   PHASE 1 — INIT
+════════════════════════════════════════════════════════════════ */
+async function init() {
+  try {
+    const { exercise: ex, targets: t } =
+      await apiRequest(`/exercises/${exerciseKey}`);
+
+    exercise = ex;
+    targets  = t || ex.defaultTargets ||
+               { reps: 10, seconds: 30, sets: 3, restSeconds: 60 };
+
+    // Header
+    setText("exercise-title", ex.name);
+    // Remove level badge element if still present
+    const lvlEl = $("exercise-level");
+    if (lvlEl) lvlEl.style.display = "none";
+
+    // Demo card
+    setText("demo-title", ex.name);
+    setText("demo-instructions", ex.instructions?.[0] || "");
+
+    // Inject GIF/image into the demo panel
+    const gifWrap = $("demo-gif-wrap");
+    if (gifWrap) {
+      if (ex.demoAnimation) {
+        gifWrap.innerHTML = `<img src="${ex.demoAnimation}" alt="${ex.name} demo" class="demo-gif-img" />`;
+      } else {
+        gifWrap.innerHTML = `<div class="demo-gif-placeholder">${ex.icon || "🏋️"}</div>`;
+      }
+    }
+
+    // Target chip
+    const tgt = $("demo-targets");
+    if (tgt) {
+      const repsVal = ex.repBased
+        ? `${targets.reps || 10} reps × ${targets.sets || 3} sets`
+        : `${targets.seconds || 30}s × ${targets.sets || 3} sets`;
+      tgt.innerHTML = `<span class="demo-target-chip">🎯 ${repsVal}</span>`;
+    }
+
+    // Form rules
+    const fr = $("demo-form-rules");
+    if (fr && ex.formRules?.length) {
+      fr.innerHTML = ex.formRules.map(r =>
+        `<div class="demo-rule">✓ ${r}</div>`
+      ).join("");
+    }
+
+    targetReps = ex.repBased
+      ? (targets.reps    || 10)
+      : (targets.seconds || 30);
+
+    trainer.setExercise(ex.key, ex.name);
+    trainer.setState("idle");
+    trainer.say(`Let's work on ${ex.name}. Watch the demo first.`);
+
+    // For non-CV exercises, camera is not needed — update UI accordingly
+    if (ex.cvSupported === false && ex.category !== "face") {
+      if (enableCamBtn) enableCamBtn.style.display = "none";
+      if (beginBtn)     beginBtn.disabled = false;
+      if (demoHint)     demoHint.textContent = "No camera needed. Click Start when ready.";
+    }
+    if (ex.category === "face") {
+      if (demoHint) demoHint.textContent = "Enable your camera, then click Start. Keep your face in frame.";
+    }
+
+    // Inject GIF into the live session panel (left side)
+    const sessionGifWrap = $("session-gif-wrap");
+    if (sessionGifWrap) {
+      if (ex.demoAnimation) {
+        sessionGifWrap.innerHTML = `<img src="${ex.demoAnimation}" alt="${ex.name}" class="session-gif-img" />`;
+      } else {
+        sessionGifWrap.innerHTML = `<div class="session-gif-placeholder">${ex.icon || "🏋️"}</div>`;
+      }
+    }
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+/* ── Demo button ─────────────────────────────────────────────── */
+watchDemoBtn?.addEventListener("click", async () => {
+  watchDemoBtn.disabled = true;
+  watchDemoBtn.textContent = "Watching…";
+  await trainer.demonstrate(exercise);
+  demoWatched = true;
+  watchDemoBtn.textContent = "✓ Demo watched";
+  _updateBeginBtn();
+  if (demoHint) demoHint.textContent = cameraReady
+    ? "All set. Click Start!"
+    : "Now enable your camera, then start.";});
+
+/* ── Camera button ───────────────────────────────────────────── */
+enableCamBtn?.addEventListener("click", enableCamera);
+
+async function enableCamera() {
+  enableCamBtn.disabled = true;
+  enableCamBtn.textContent = "Requesting…";
+  try {
+    mediaStream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+      audio: false,
+    });
+    // Attach stream to the session video element
+    if (webcamEl)   webcamEl.srcObject    = mediaStream;
+    if (camPlaceholder) camPlaceholder.style.display = "none";
+
+    cameraReady = true;
+    enableCamBtn.disabled = true;
+    enableCamBtn.textContent = "✓ Camera on";
+    trainer.say("Camera is on. I can see you.");
+    _updateBeginBtn();
+    if (demoHint) demoHint.textContent = demoWatched
+      ? "All set. Click Start!"
+      : "All set — click Start when ready.";
+  } catch {
+    showToast("Camera access denied. Please allow camera in your browser.", "error");
+    enableCamBtn.disabled = false;
+    enableCamBtn.textContent = "📷 Enable Camera";
+  }
+}
+
+function _updateBeginBtn() {
+  if (!beginBtn) return;
+  // Non-CV non-face exercises (stretches, relaxation) don't need a camera.
+  // Face exercises use the face workout module and DO need camera.
+  const needsCam = exercise?.cvSupported !== false || exercise?.category === "face";
+  beginBtn.disabled = needsCam ? !cameraReady : false;
+}
+
+/* ── Begin → go directly to session ─────────────────────────── */
+beginBtn?.addEventListener("click", () => {
+  const needsCam = exercise?.cvSupported !== false || exercise?.category === "face";
+  if (needsCam && !cameraReady) {
+    showToast("Enable camera first.", "error");
+    return;
+  }
+  demoCard.classList.add("hidden");
+  sessionUI.classList.remove("hidden");
+  trainer.say("Let's go!");
+  _beginSession();
+});
+
+/* ════════════════════════════════════════════════════════════════
+   PHASE 2 — LIVE SESSION
+════════════════════════════════════════════════════════════════ */
+async function _beginSession() {
+  if (exercise?.category === "face") {
+    // ── Face workout path (MediaPipe Tasks API, browser-side) ──────
+    trainer.setState("active");
+    await trainer.countdown();
+    sessionActive = true;
+    _startClock();
+    _startFaceSession();
+
+  } else if (exercise?.cvSupported === false) {
+    // ── Non-CV guided path (stretches, relaxation) ─────────────────
+    trainer.setState("active");
+    await trainer.countdown();
+    sessionActive = true;
+    _startClock();
+    _startGuidedSession();
+
+  } else {
+    // ── CV path (body exercises via Python/MediaPipe) ───────────────
+    try {
+      await apiRequest("/vision/session/start", {
+        method: "POST",
+        body: { sessionId, exercise: exerciseKey },
+      });
+    } catch (err) {
+      showToast("Vision service unavailable — session stats won't be saved.", "info");
+    }
+
+    trainer.setState("active");
+    await trainer.countdown();
+
+    sessionActive = true;
+    _startClock();
+    analyzeTimer = setInterval(captureAndAnalyze, 500);
+  }
+}
+
+/* ── Face workout session (MediaPipe Tasks API, browser-side) ── */
+async function _startFaceSession() {
+  // Show the face canvas, hide the body-skeleton canvas
+  if (skeletonCanvas) skeletonCanvas.style.display = "none";
+
+  const faceCanvas = $("face-canvas");
+  if (faceCanvas) faceCanvas.style.display = "block";
+
+  // Update HUD labels
+  setText("stat-reps",    `0 / ${targetReps}`);
+  setText("stat-correct", 0);
+  setText("stat-form",    "—");
+  if (feedbackCaption) feedbackCaption.textContent = "Keep your face centred in the camera.";
+
+  if (!window.FaceWorkout) {
+    showToast("Face workout module not loaded. Please refresh.", "error");
+    return;
+  }
+
+  faceWorkout = new FaceWorkout({
+    videoEl:     webcamEl,
+    canvasEl:    faceCanvas || skeletonCanvas,
+    exerciseKey,
+    targetReps,
+
+    onRep: (reps, correctReps) => {
+      // Keep manualReps in sync so finishSession has the right count
+      manualReps = reps;
+      manualScore = 85; // updated by onFormUpdate
+      setText("stat-reps",    `${reps} / ${targetReps}`);
+      setText("stat-correct", correctReps);
+      trainer.setState("celebrate");
+      trainer.say("Good rep! Keep going.");
+      setTimeout(() => { if (sessionActive && !paused) trainer.setState("active"); }, 1200);
+    },
+
+    onFormUpdate: (score, msg) => {
+      manualScore = score;
+      setText("stat-form", `${score}%`);
+      if (formBarFill) {
+        formBarFill.style.width = `${score}%`;
+        formBarFill.style.background =
+          score >= 80 ? "var(--accent)" :
+          score >= 60 ? "var(--warn)"   : "var(--danger)";
+      }
+      if (feedbackCaption) feedbackCaption.textContent = msg;
+    },
+
+    onFinish: (summary) => {
+      manualReps  = summary.reps;
+      manualScore = summary.formScore;
+      finishSession();
+    },
+  });
+
+  try {
+    await faceWorkout.start();
+    trainer.say(`Great — I can see your face. Let's begin ${exercise.name}!`);
+  } catch (err) {
+    console.error("[FaceWorkout] Failed to start:", err);
+    showToast("Face detector failed to load. Check your internet connection.", "error");
+    // Fall back to guided tap mode so the session isn't broken
+    _startGuidedSession();
+  }
+}
+
+/* ── Guided session for non-CV exercises ─────────────────────── */
+function _startGuidedSession() {  // Show the tap-to-count button for rep-based exercises;
+  // time-based exercises auto-finish when the clock hits targetReps seconds.
+  const tapBtn = $("tap-rep-btn");
+
+  if (exercise?.repBased) {
+    // Rep-based (e.g. facial yoga movements): show tap button
+    if (tapBtn) {
+      tapBtn.classList.remove("hidden");
+      tapBtn.textContent = `Tap each rep  (0 / ${targetReps})`;
+      tapBtn.onclick = () => {
+        if (!sessionActive || paused) return;
+        manualReps++;
+        tapBtn.textContent = `Tap each rep  (${manualReps} / ${targetReps})`;
+        setText("stat-reps",    `${manualReps} / ${targetReps}`);
+        setText("stat-correct", manualReps);
+
+        trainer.setState("celebrate");
+        trainer.say("Good rep! Keep going.");
+        setTimeout(() => { if (sessionActive && !paused) trainer.setState("active"); }, 1200);
+
+        if (manualReps >= targetReps) finishSession();
+      };
+    }
+    setText("stat-reps",    `0 / ${targetReps}`);
+    setText("stat-correct", 0);
+    if (feedbackCaption) feedbackCaption.textContent = "Tap the button each time you complete a rep.";
+  } else {
+    // Time-based (e.g. deep breathing, stretches): auto-finish when timer hits target
+    if (tapBtn) tapBtn.classList.add("hidden");
+    setText("stat-reps",    `0s / ${targetReps}s`);
+    if (feedbackCaption) feedbackCaption.textContent = `Hold for ${targetReps} seconds. Breathe steadily.`;
+
+    // Override the clock to also update the reps display and auto-finish
+    const guidedTick = setInterval(() => {
+      if (!sessionActive) { clearInterval(guidedTick); return; }
+      if (paused) return;
+      setText("stat-reps", `${elapsed}s / ${targetReps}s`);
+      if (elapsed >= targetReps) {
+        clearInterval(guidedTick);
+        finishSession();
+      }
+    }, 1000);
+  }
+
+  // Hide camera/skeleton UI — not needed for non-CV exercises
+  const camWrap = $("camera-wrap") || $("webcam-container");
+  if (camWrap) camWrap.style.display = "none";
+  if (noPersonNotice) noPersonNotice.classList.add("hidden");
+}
+
+function _startClock() {
+  clockTimer = setInterval(() => {
+    if (paused) return;
+    elapsed++;
+    const m = String(Math.floor(elapsed / 60)).padStart(2, "0");
+    const s = String(elapsed % 60).padStart(2, "0");
+    setText("stat-timer", `${m}:${s}`);
+  }, 1000);
+}
+
+/* ── Frame capture & analysis ────────────────────────────────── */
+async function captureAndAnalyze() {
+  if (paused || !sessionActive) return;
+  if (!webcamEl || webcamEl.readyState < 2) return;
+
+  const vw = webcamEl.videoWidth  || 640;
+  const vh = webcamEl.videoHeight || 480;
+  captureCanvas.width  = vw;
+  captureCanvas.height = vh;
+  capCtx.drawImage(webcamEl, 0, 0, vw, vh);
+  const image = captureCanvas.toDataURL("image/jpeg", 0.60);
+
+  try {
+    const data = await apiRequest("/vision/analyze-frame", {
+      method: "POST",
+      body: { sessionId, image, exercise: exerciseKey },
+    });
+    _handleResult(data);
+  } catch { /* silent — vision service may be offline */ }
+}
+
+/* ── Handle vision result ────────────────────────────────────── */
+function _handleResult(data) {
+  if (!data.person_detected) {
+    _clearSkeleton();
+    noPersonNotice?.classList.remove("hidden");
+    return;
+  }
+  noPersonNotice?.classList.add("hidden");
+
+  const reps         = data.reps          ?? 0;
+  const correctReps  = data.correct_reps  ?? 0;
+  const formErrors   = data.form_errors   || [];
+  const formScore    = data.form_score    ?? 100;
+  const repCompleted = data.rep_completed ?? false;
+
+  // Draw full 33-landmark skeleton with form highlights
+  drawSkeleton(data.landmarks, formErrors, { correct: correctReps, incorrect: Math.max(0, reps - correctReps) });
+
+  // Rep counters
+  const repsLabel = exercise?.repBased
+    ? `${reps} / ${targetReps}`
+    : `${data.plank_seconds ?? 0}s / ${targetReps}s`;
+  setText("stat-reps",    repsLabel);
+  setText("stat-correct", correctReps);
+
+  // Form score + bar
+  setText("stat-form", `${formScore}%`);
+  if (formBarFill) {
+    formBarFill.style.width = `${formScore}%`;
+    formBarFill.style.background =
+      formScore >= 80 ? "var(--accent)" :
+      formScore >= 60 ? "var(--warn)"   : "var(--danger)";
+  }
+
+  // Feedback text
+  if (data.feedback_text) {
+    if (feedbackCaption) feedbackCaption.textContent = data.feedback_text;
+
+    if (repCompleted) {
+      trainer.setState("celebrate");
+      trainer.say(data.feedback_text);
+      if (trainerErrOvl) trainerErrOvl.classList.remove("visible");
+      setTimeout(() => { if (sessionActive && !paused) trainer.setState("active"); }, 1400);
+    } else if (formErrors.length) {
+      trainer.setState("warn");
+      trainer.say(data.feedback_text);
+      if (trainerErrOvl) {
+        trainerErrOvl.textContent = `⚠ ${_errorLabel(formErrors[0]?.code)}`;
+        trainerErrOvl.classList.add("visible");
+        clearTimeout(trainerErrOvl._t);
+        trainerErrOvl._t = setTimeout(() => trainerErrOvl.classList.remove("visible"), 3500);
+      }
+    } else {
+      trainer.setState("active");
+      trainer.say(data.feedback_text);
+      if (trainerErrOvl) trainerErrOvl.classList.remove("visible");
+    }
+  }
+
+  // Auto-finish
+  const doneReps = exercise?.repBased && reps >= targetReps;
+  const doneTime = !exercise?.repBased && (data.plank_seconds ?? 0) >= targetReps;
+  if (doneReps || doneTime) finishSession();
+}
+
+/* ════════════════════════════════════════════════════════════════
+   SKELETON DRAWING — MediaPipe 33-landmark full body
+   Yellow joints, white bones, orange on error joints,
+   error labels + rep counters overlaid exactly like reference.
+════════════════════════════════════════════════════════════════ */
+const BONES = [
+  // Face
+  ["left_ear","left_eye"],["left_eye","nose"],
+  ["nose","right_eye"],["right_eye","right_ear"],
+  // Torso
+  ["left_shoulder","right_shoulder"],
+  ["left_shoulder","left_hip"],["right_shoulder","right_hip"],
+  ["left_hip","right_hip"],
+  // Left arm
+  ["left_shoulder","left_elbow"],["left_elbow","left_wrist"],
+  ["left_wrist","left_pinky"],["left_wrist","left_index"],
+  // Right arm
+  ["right_shoulder","right_elbow"],["right_elbow","right_wrist"],
+  ["right_wrist","right_pinky"],["right_wrist","right_index"],
+  // Left leg
+  ["left_hip","left_knee"],["left_knee","left_ankle"],
+  ["left_ankle","left_heel"],["left_heel","left_foot_index"],["left_ankle","left_foot_index"],
+  // Right leg
+  ["right_hip","right_knee"],["right_knee","right_ankle"],
+  ["right_ankle","right_heel"],["right_heel","right_foot_index"],["right_ankle","right_foot_index"],
+];
+
+const MAJOR_JOINTS = new Set([
+  "left_shoulder","right_shoulder","left_elbow","right_elbow",
+  "left_wrist","right_wrist","left_hip","right_hip",
+  "left_knee","right_knee","left_ankle","right_ankle",
+]);
+
+const ERROR_JOINT_MAP = {
+  insufficient_depth:          ["left_knee","right_knee","left_hip","right_hip"],
+  knees_moving_inward:         ["left_knee","right_knee"],
+  excessive_forward_lean:      ["left_shoulder","right_shoulder","left_hip","right_hip"],
+  uneven_movement:             ["left_knee","right_knee","left_ankle","right_ankle"],
+  hips_too_high:               ["left_hip","right_hip"],
+  hips_too_low:                ["left_hip","right_hip"],
+  poor_body_alignment:         ["left_shoulder","right_shoulder","left_hip","right_hip"],
+  incorrect_knee_position:     ["left_knee","right_knee","left_ankle","right_ankle"],
+  imbalance:                   ["left_hip","right_hip","left_knee","right_knee"],
+  excessive_elbow_movement:    ["left_elbow","right_elbow"],
+  incomplete_range_of_motion:  ["left_elbow","right_elbow","left_wrist","right_wrist"],
+  uneven_arms:                 ["left_elbow","right_elbow","left_shoulder","right_shoulder"],
+};
+
+const ERROR_LABELS = {
   insufficient_depth:          "Go deeper",
   knees_moving_inward:         "Knees caving in",
-  excessive_forward_lean:      "Leaning too far forward",
+  excessive_forward_lean:      "Lean too far forward",
   uneven_movement:             "Uneven sides",
   hips_too_high:               "Hips too high",
   hips_too_low:                "Hips too low",
@@ -69,255 +526,33 @@ const ERROR_LABEL_MAP = {
   incomplete_range_of_motion:  "Full range needed",
   uneven_arms:                 "Arms uneven",
 };
+function _errorLabel(code) { return ERROR_LABELS[code] || code; }
 
-// ── Init ─────────────────────────────────────────────────────────
-async function init() {
-  try {
-    const { exercise: ex } = await apiRequest(`/exercises/${exerciseKey}`);
-    exercise = ex;
-
-    // Header
-    const titleEl = document.getElementById("exercise-title");
-    if (titleEl) titleEl.textContent = ex.name;
-    const levelEl = document.getElementById("exercise-level");
-    if (levelEl) {
-      const cls = ["","l1","l2","l3"][ex.level] || "l1";
-      levelEl.className = `level-badge ${cls}`;
-      levelEl.textContent = `Level ${ex.level}`;
-    }
-
-    // Demo card title + instructions preview
-    const demoTitle = document.getElementById("demo-title");
-    if (demoTitle) demoTitle.textContent = ex.name;
-    const demoInst = document.getElementById("demo-instructions");
-    if (demoInst) demoInst.textContent = ex.instructions?.[0] || "";
-
-    targetReps = ex.repBased
-      ? (ex.defaultTargets?.reps || 10)
-      : (ex.defaultTargets?.seconds || 30);
-
-    trainer.setExercise(ex.key);
-    trainer.setState("idle");
-    trainer.say(`Let's work on ${ex.name}. Watch the demo first.`);
-  } catch (err) {
-    showToast(err.message, "error");
-  }
+function _clearSkeleton() {
+  if (skCtx) skCtx.clearRect(0, 0, skeletonCanvas.width, skeletonCanvas.height);
 }
 
-// ── Demo button ──────────────────────────────────────────────────
-document.getElementById("watch-demo-btn")?.addEventListener("click", async () => {
-  const btn = document.getElementById("watch-demo-btn");
-  if (btn) { btn.disabled = true; btn.textContent = "Watching…"; }
-  await trainer.demonstrate(exercise);
-  demoWatched = true;
-  if (btn) { btn.disabled = true; btn.textContent = "✓ Demo watched"; }
-  updateBeginBtn();
-  const hint = document.getElementById("demo-hint");
-  if (hint) hint.textContent = cameraReady
-    ? "You're all set. Click Start."
-    : "Now enable your camera, then start.";
-});
-
-// ── Camera button ────────────────────────────────────────────────
-document.getElementById("enable-camera-btn")?.addEventListener("click", enableCamera);
-
-async function enableCamera() {
-  const btn = document.getElementById("enable-camera-btn");
-  if (btn) { btn.disabled = true; btn.textContent = "Requesting…"; }
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
-      audio: false,
-    });
-    webcamEl.srcObject = stream;
-    if (camPlaceholder) camPlaceholder.style.display = "none";
-    cameraReady = true;
-    if (btn) { btn.disabled = true; btn.textContent = "✓ Camera on"; }
-    trainer.say("Camera is on. I can see you.");
-    updateBeginBtn();
-    const hint = document.getElementById("demo-hint");
-    if (hint) hint.textContent = demoWatched
-      ? "You're all set. Click Start."
-      : "Watch the demo first, then start.";
-  } catch {
-    showToast("Camera access denied. Please allow camera access in your browser.", "error");
-    if (btn) { btn.disabled = false; btn.textContent = "📷 Enable Camera"; }
-  }
+function _pill(ctx, x, y, text, bg) {
+  ctx.font = "bold 13px 'Inter',system-ui,sans-serif";
+  const tw = ctx.measureText(text).width;
+  const pw = tw + 26, ph = 26, px2 = x, py = y - ph + 6;
+  // rounded rect
+  ctx.beginPath();
+  ctx.moveTo(px2+5,py); ctx.lineTo(px2+pw-5,py);
+  ctx.quadraticCurveTo(px2+pw,py,px2+pw,py+5);
+  ctx.lineTo(px2+pw,py+ph-5);
+  ctx.quadraticCurveTo(px2+pw,py+ph,px2+pw-5,py+ph);
+  ctx.lineTo(px2+5,py+ph);
+  ctx.quadraticCurveTo(px2,py+ph,px2,py+ph-5);
+  ctx.lineTo(px2,py+5);
+  ctx.quadraticCurveTo(px2,py,px2+5,py);
+  ctx.closePath();
+  ctx.fillStyle = bg;
+  ctx.fill();
+  ctx.fillStyle = "#fff";
+  ctx.fillText(text, px2+13, y);
 }
 
-function updateBeginBtn() {
-  const btn = document.getElementById("begin-session-btn");
-  if (btn) btn.disabled = !cameraReady;
-}
-
-// ── Start session ────────────────────────────────────────────────
-document.getElementById("begin-session-btn")?.addEventListener("click", beginSession);
-
-async function beginSession() {
-  if (!cameraReady) { showToast("Please enable your camera first.", "error"); return; }
-
-  // Switch to session UI
-  document.getElementById("demo-card").classList.add("hidden");
-  document.getElementById("session-ui").classList.remove("hidden");
-
-  try {
-    await apiRequest("/vision/session/start", {
-      method: "POST",
-      body: { sessionId, exercise: exerciseKey },
-    });
-  } catch (err) {
-    showToast(err.message, "error");
-    document.getElementById("demo-card").classList.remove("hidden");
-    document.getElementById("session-ui").classList.add("hidden");
-    return;
-  }
-
-  trainer.setState("active");
-  await trainer.countdown();
-
-  sessionActive = true;
-  startClock();
-  analyzeTimer = setInterval(captureAndAnalyze, 500);
-}
-
-// ── Clock ────────────────────────────────────────────────────────
-function startClock() {
-  clockTimer = setInterval(() => {
-    if (paused) return;
-    elapsed++;
-    const m = String(Math.floor(elapsed / 60)).padStart(2, "0");
-    const s = String(elapsed % 60).padStart(2, "0");
-    setText("stat-timer", `${m}:${s}`);
-  }, 1000);
-}
-
-// ── Capture & analyse ────────────────────────────────────────────
-async function captureAndAnalyze() {
-  if (paused || !sessionActive) return;
-  if (webcamEl.readyState < 2) return;
-
-  captureCanvas.width  = webcamEl.videoWidth  || 640;
-  captureCanvas.height = webcamEl.videoHeight || 480;
-  capCtx.drawImage(webcamEl, 0, 0, captureCanvas.width, captureCanvas.height);
-  const image = captureCanvas.toDataURL("image/jpeg", 0.6);
-
-  try {
-    const data = await apiRequest("/vision/analyze-frame", {
-      method: "POST",
-      body: { sessionId, image, exercise: exerciseKey },
-    });
-    handleResult(data);
-  } catch {
-    // Don't spam — vision service may be offline
-  }
-}
-
-// ── Handle vision result ─────────────────────────────────────────
-function handleResult(data) {
-  // No person
-  if (!data.person_detected) {
-    clearSkeleton();
-    noPerson?.classList.remove("hidden");
-    return;
-  }
-  noPerson?.classList.add("hidden");
-
-  // Draw skeleton with form errors highlighted + counters overlaid
-  const incorrect = (data.reps ?? 0) - (data.correct_reps ?? 0);
-  drawSkeleton(data.landmarks, data.form_errors || [], {
-    correct:   data.correct_reps ?? 0,
-    incorrect: Math.max(0, incorrect),
-  });
-
-  // Rep counter
-  const repsLabel = exercise?.repBased
-    ? `${data.reps} / ${targetReps}`
-    : `${data.plank_seconds ?? 0}s / ${targetReps}s`;
-  setText("stat-reps", repsLabel);
-
-  // Form score
-  const score = data.form_score ?? 100;
-  setText("stat-form", `${score}%`);
-  if (formBarFill) {
-    formBarFill.style.width      = `${score}%`;
-    formBarFill.style.background = score >= 80 ? "var(--accent)" : score >= 60 ? "var(--warn)" : "var(--danger)";
-  }
-
-  // Feedback
-  const errorOverlay = document.getElementById("trainer-error-overlay");
-
-  if (data.feedback_text) {
-    if (feedbackEl) feedbackEl.textContent = data.feedback_text;
-
-    if (data.rep_completed) {
-      trainer.setState("celebrate");
-      trainer.say(data.feedback_text);
-      if (errorOverlay) { errorOverlay.classList.remove("visible"); }
-      setTimeout(() => { if (sessionActive && !paused) trainer.setState("active"); }, 1400);
-    } else if (data.form_errors?.length) {
-      trainer.setState("warn");
-      trainer.say(data.feedback_text);
-      // Show what's wrong as a label on the trainer
-      if (errorOverlay) {
-        const label = ERROR_LABEL_MAP[data.form_errors[0]?.code] || data.feedback_text;
-        errorOverlay.textContent = `⚠ ${label}`;
-        errorOverlay.classList.add("visible");
-        clearTimeout(errorOverlay._hideTimer);
-        errorOverlay._hideTimer = setTimeout(() => errorOverlay.classList.remove("visible"), 3500);
-      }
-    } else {
-      trainer.setState("active");
-      trainer.say(data.feedback_text);
-      if (errorOverlay) errorOverlay.classList.remove("visible");
-    }
-  }
-
-  // Auto-finish
-  const donByReps = exercise?.repBased && data.reps >= targetReps;
-  const doneByTime = !exercise?.repBased && (data.plank_seconds ?? 0) >= targetReps;
-  if (donByReps || doneByTime) finishSession();
-}
-
-// ── Skeleton drawing ─────────────────────────────────────────────
-// Full MediaPipe 33-landmark connections (matches image reference)
-const SKELETON_CONNECTIONS = [
-  // Face
-  ["left_ear","left_eye"],["left_eye","nose"],["nose","right_eye"],["right_eye","right_ear"],
-  // Torso
-  ["left_shoulder","right_shoulder"],
-  ["left_shoulder","left_hip"],["right_shoulder","right_hip"],["left_hip","right_hip"],
-  // Left arm
-  ["left_shoulder","left_elbow"],["left_elbow","left_wrist"],
-  ["left_wrist","left_pinky"],["left_wrist","left_index"],["left_wrist","left_thumb"],
-  // Right arm
-  ["right_shoulder","right_elbow"],["right_elbow","right_wrist"],
-  ["right_wrist","right_pinky"],["right_wrist","right_index"],["right_wrist","right_thumb"],
-  // Left leg
-  ["left_hip","left_knee"],["left_knee","left_ankle"],
-  ["left_ankle","left_heel"],["left_heel","left_foot_index"],["left_ankle","left_foot_index"],
-  // Right leg
-  ["right_hip","right_knee"],["right_knee","right_ankle"],
-  ["right_ankle","right_heel"],["right_heel","right_foot_index"],["right_ankle","right_foot_index"],
-];
-
-// Joint colour groups  (matches image: yellow = major, white = minor)
-const JOINT_BIG  = new Set(["left_shoulder","right_shoulder","left_elbow","right_elbow",
-  "left_wrist","right_wrist","left_hip","right_hip","left_knee","right_knee",
-  "left_ankle","right_ankle"]);
-const JOINT_MED  = new Set(["nose","left_ear","right_ear","left_eye","right_eye"]);
-
-// Current form errors from last frame (used to color joints)
-let _currentErrors = [];
-
-function clearSkeleton() {
-  if (!skCtx) return;
-  skCtx.clearRect(0, 0, skeletonCanvas.width, skeletonCanvas.height);
-}
-
-/**
- * Draw the full MediaPipe skeleton + form error labels + rep counters
- * directly on the skeleton canvas, exactly like the reference image.
- */
 function drawSkeleton(landmarks, formErrors = [], repData = {}) {
   if (!skCtx || !landmarks) return;
 
@@ -327,147 +562,98 @@ function drawSkeleton(landmarks, formErrors = [], repData = {}) {
   skeletonCanvas.height = vh;
   skCtx.clearRect(0, 0, vw, vh);
 
-  const px = (name) => {
-    const lm = landmarks[name];
-    if (!lm || lm.visibility < 0.2) return null;
-    return { x: lm.x * vw, y: lm.y * vh };
-  };
-
-  // ── Bones ─────────────────────────────────────────────────────
   const errorJoints = new Set(
     formErrors.flatMap(e => ERROR_JOINT_MAP[e.code] || [])
   );
 
-  SKELETON_CONNECTIONS.forEach(([a, b]) => {
-    const pa = px(a), pb = px(b);
+  const lmPx = name => {
+    const l = landmarks[name];
+    if (!l || l.visibility < 0.2) return null;
+    return { x: l.x * vw, y: l.y * vh };
+  };
+
+  // ── Bones ─────────────────────────────────────────────────
+  BONES.forEach(([a, b]) => {
+    const pa = lmPx(a), pb = lmPx(b);
     if (!pa || !pb) return;
-    const hasError = errorJoints.has(a) || errorJoints.has(b);
+    const hasErr = errorJoints.has(a) || errorJoints.has(b);
     skCtx.beginPath();
     skCtx.moveTo(pa.x, pa.y);
     skCtx.lineTo(pb.x, pb.y);
-    skCtx.lineWidth   = hasError ? 4 : 2.5;
-    skCtx.strokeStyle = hasError ? "rgba(245,165,36,0.95)" : "rgba(255,255,255,0.82)";
+    skCtx.lineWidth   = hasErr ? 4 : 2.5;
+    skCtx.strokeStyle = hasErr ? "rgba(255,140,0,0.95)" : "rgba(255,255,255,0.82)";
+    skCtx.lineCap = "round";
     skCtx.stroke();
   });
 
-  // ── Joints ────────────────────────────────────────────────────
+  // ── Joints ────────────────────────────────────────────────
   Object.entries(landmarks).forEach(([name, lm]) => {
     if (!lm || lm.visibility < 0.25) return;
     const x = lm.x * vw, y = lm.y * vh;
-    const hasError = errorJoints.has(name);
+    const hasErr = errorJoints.has(name);
 
-    if (JOINT_BIG.has(name)) {
-      // Yellow filled dot with dark outline  (like reference image)
-      const r = hasError ? 10 : 7;
+    if (MAJOR_JOINTS.has(name)) {
+      // Big yellow filled dot (like reference image)
+      const r = hasErr ? 10 : 7;
+      skCtx.beginPath();
+      skCtx.arc(x, y, r + 2, 0, Math.PI * 2);
+      skCtx.fillStyle = hasErr ? "rgba(255,120,0,.5)" : "rgba(255,224,0,.3)";
+      skCtx.fill();
       skCtx.beginPath();
       skCtx.arc(x, y, r, 0, Math.PI * 2);
-      skCtx.fillStyle   = hasError ? "#f5a524" : "#FFE000";
+      skCtx.fillStyle   = hasErr ? "#FF8C00" : "#FFE000";
       skCtx.fill();
-      skCtx.lineWidth   = 2;
-      skCtx.strokeStyle = hasError ? "#c07010" : "#b8a000";
+      skCtx.strokeStyle = hasErr ? "#CC5500" : "#B8A000";
+      skCtx.lineWidth   = 1.5;
       skCtx.stroke();
-    } else if (JOINT_MED.has(name)) {
+    } else {
+      // Minor joint — small white dot
       skCtx.beginPath();
-      skCtx.arc(x, y, 4, 0, Math.PI * 2);
-      skCtx.fillStyle = "#fff";
+      skCtx.arc(x, y, 3, 0, Math.PI * 2);
+      skCtx.fillStyle = "rgba(255,255,255,0.7)";
       skCtx.fill();
     }
   });
 
-  // ── Form error labels on the video  (like "BEND FORWARD" in image) ──
-  formErrors.forEach((err, i) => {
-    const label    = ERROR_LABEL_MAP[err.code] || err.code;
-    const isHigh   = err.severity === "high";
-    const bgColor  = isHigh ? "rgba(220,30,30,0.88)" : "rgba(245,165,36,0.88)";
-    const yPos     = 28 + i * 38;
-
-    // pill background
-    const textW = skCtx.measureText(label.toUpperCase()).width + 24;
-    skCtx.font      = "bold 14px 'Inter', system-ui, sans-serif";
-    const measured  = skCtx.measureText(label.toUpperCase()).width;
-    const pillW     = measured + 28;
-    const pillH     = 26;
-    const pillX     = 12;
-    const pillY     = yPos - pillH + 6;
-
-    skCtx.fillStyle = bgColor;
-    roundRect(skCtx, pillX, pillY, pillW, pillH, 5);
-    skCtx.fill();
-
-    skCtx.fillStyle = "#fff";
-    skCtx.font      = "bold 13px 'Inter', system-ui, sans-serif";
-    skCtx.fillText(label.toUpperCase(), pillX + 14, yPos);
+  // ── Form error pills on video (left side) ─────────────────
+  formErrors.slice(0, 3).forEach((err, i) => {
+    const label  = _errorLabel(err.code).toUpperCase();
+    const isHigh = err.severity === "high";
+    const bg     = isHigh ? "rgba(210,30,30,0.90)" : "rgba(220,100,0,0.88)";
+    _pill(skCtx, 12, 36 + i * 38, label, bg);
   });
 
-  // ── CORRECT / INCORRECT counters top-right (like image) ────────
-  if (repData.correct !== undefined) {
-    const correct   = repData.correct   ?? 0;
-    const incorrect = repData.incorrect ?? 0;
-    const rightX    = vw - 14;
+  // ── CORRECT / INCORRECT counters top-right ─────────────────
+  skCtx.font = "bold 14px 'Inter',system-ui,sans-serif";
+  const correct   = repData.correct   ?? 0;
+  const incorrect = repData.incorrect ?? 0;
+  const rightX    = vw - 12;
 
-    // CORRECT
-    const cText  = `CORRECT:  ${correct}`;
-    skCtx.font   = "bold 15px 'Inter', system-ui, sans-serif";
-    const cW     = skCtx.measureText(cText).width + 20;
-    skCtx.fillStyle = "rgba(30,170,60,0.88)";
-    roundRect(skCtx, rightX - cW, 12, cW, 28, 5);
-    skCtx.fill();
-    skCtx.fillStyle = "#fff";
-    skCtx.fillText(cText, rightX - cW + 10, 31);
+  const cText = `CORRECT: ${correct}`;
+  const iText = `INCORRECT: ${incorrect}`;
+  const cW    = skCtx.measureText(cText).width + 22;
+  const iW    = skCtx.measureText(iText).width + 22;
 
-    // INCORRECT
-    const iText  = `INCORRECT: ${incorrect}`;
-    const iW     = skCtx.measureText(iText).width + 20;
-    skCtx.fillStyle = "rgba(200,30,30,0.88)";
-    roundRect(skCtx, rightX - iW, 46, iW, 28, 5);
-    skCtx.fill();
-    skCtx.fillStyle = "#fff";
-    skCtx.fillText(iText, rightX - iW + 10, 65);
-  }
+  _pill(skCtx, rightX - cW, 36,  cText, "rgba(20,160,50,0.88)");
+  _pill(skCtx, rightX - iW, 72,  iText, "rgba(200,30,30,0.88)");
 }
 
-function roundRect(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.lineTo(x + w - r, y);
-  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-  ctx.lineTo(x + w, y + h - r);
-  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  ctx.lineTo(x + r, y + h);
-  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-  ctx.lineTo(x, y + r);
-  ctx.quadraticCurveTo(x, y, x + r, y);
-  ctx.closePath();
-}
-
-// Map error codes → joints to highlight in orange
-const ERROR_JOINT_MAP = {
-  insufficient_depth:         ["left_knee","right_knee","left_hip","right_hip"],
-  knees_moving_inward:        ["left_knee","right_knee"],
-  excessive_forward_lean:     ["left_shoulder","right_shoulder","left_hip","right_hip"],
-  uneven_movement:            ["left_knee","right_knee","left_ankle","right_ankle"],
-  hips_too_high:              ["left_hip","right_hip"],
-  hips_too_low:               ["left_hip","right_hip"],
-  poor_body_alignment:        ["left_shoulder","right_shoulder","left_hip","right_hip"],
-  incorrect_knee_position:    ["left_knee","right_knee","left_ankle","right_ankle"],
-  imbalance:                  ["left_hip","right_hip","left_knee","right_knee"],
-  excessive_elbow_movement:   ["left_elbow","right_elbow"],
-  incomplete_range_of_motion: ["left_elbow","right_elbow","left_wrist","right_wrist"],
-  uneven_arms:                ["left_elbow","right_elbow","left_shoulder","right_shoulder"],
-};
-
-// ── Pause / Stop ─────────────────────────────────────────────────
-document.getElementById("pause-btn")?.addEventListener("click", () => {
+/* ════════════════════════════════════════════════════════════════
+   CONTROLS
+════════════════════════════════════════════════════════════════ */
+$("pause-btn")?.addEventListener("click", () => {
   paused = !paused;
-  const btn = document.getElementById("pause-btn");
+  const btn = $("pause-btn");
   if (btn) btn.textContent = paused ? "▶ Resume" : "⏸ Pause";
   trainer.setState(paused ? "paused" : "active");
   trainer.say(paused ? "Paused. Take a breath." : "Let's keep going!");
+  // Pause/resume face workout detector if active
+  if (faceWorkout) { paused ? faceWorkout.pause() : faceWorkout.resume(); }
 });
 
-document.getElementById("stop-btn")?.addEventListener("click", finishSession);
+$("stop-btn")?.addEventListener("click", finishSession);
 
-// ── Finish session ───────────────────────────────────────────────
+/* ── Finish session ──────────────────────────────────────────── */
 async function finishSession() {
   if (finishing) return;
   finishing = true;
@@ -477,17 +663,65 @@ async function finishSession() {
   trainer.setState("complete");
   trainer.say("Great work! Let's see your results.");
 
-  if (stream) stream.getTracks().forEach(t => t.stop());
+  // Stop face workout detector if running — grab summary first
+  let _faceSummarySnapshot = null;
+  if (faceWorkout) {
+    _faceSummarySnapshot = faceWorkout.getSummary();
+    faceWorkout.stop();
+    faceWorkout = null;
+  }
+
+  if (mediaStream) mediaStream.getTracks().forEach(t => t.stop());
 
   try {
-    const result = await apiRequest("/vision/session/end", {
-      method: "POST",
-      body: { sessionId, exercise: exerciseKey },
-    });
+    let result;
+
+    if (exercise?.category === "face" || exercise?.cvSupported === false) {
+      // ── Face / non-CV path: save directly via POST /api/workouts ──
+
+      // For face exercises, get the authoritative summary from the module
+      // (handles the case where user hits Finish before onFinish fires)
+      const faceSummary = exercise?.category === "face" ? _faceSummarySnapshot : null;
+
+      const reps      = faceSummary ? faceSummary.reps        : (exercise.repBased ? manualReps : 0);
+      const correct   = faceSummary ? faceSummary.correctReps : reps;
+      const formScore = faceSummary ? faceSummary.formScore   : manualScore;
+
+      result = await apiRequest("/workouts", {
+        method: "POST",
+        body: {
+          exerciseKey,
+          goal:               goalParam || exercise?.goals?.[0] || "general_fitness",
+          repetitions:        reps,
+          correctRepetitions: correct,
+          formScore,
+          durationSeconds:    elapsed,
+          errors:             {},
+          topError:           null,
+          plankSeconds:       exercise.repBased ? null : elapsed,
+        },
+      });
+
+      // Augment result so results.js can read the same fields it expects
+      // from the CV path (which wraps data under result.summary)
+      result.summary = {
+        reps,
+        correct_reps:      correct,
+        form_score:        formScore,
+        duration_seconds:  elapsed,
+      };
+    } else {
+      // ── CV path: end the vision session (Python service summarises) ─
+      result = await apiRequest("/vision/session/end", {
+        method: "POST",
+        body: { sessionId, exercise: exerciseKey },
+      });
+    }
+
     sessionStorage.setItem("mm_last_result", JSON.stringify({
       ...result,
       exerciseName: exercise?.name,
-      exerciseLevel: exercise?.level,
+      goal:         goalParam || exercise?.goals?.[0] || "general_fitness",
     }));
     window.location.href = "results.html";
   } catch (err) {
@@ -497,30 +731,12 @@ async function finishSession() {
   }
 }
 
-// ── Utils ────────────────────────────────────────────────────────
+/* ── Utils ───────────────────────────────────────────────────── */
 function setText(id, val) {
-  const el = document.getElementById(id);
+  const el = $(id);
   if (el) el.textContent = val ?? "";
 }
 
+window.addEventListener("resize", () => trainer.onResize());
+
 init();
-
-// ── Resize trainer canvas to fill stage ──────────────────────────
-function resizeTrainerCanvas() {
-  const stage  = document.getElementById("trainer-stage");
-  const canvas = document.getElementById("trainer-canvas");
-  if (!stage || !canvas) return;
-  const rect = stage.getBoundingClientRect();
-  if (rect.width > 0 && rect.height > 0) {
-    canvas.width  = Math.round(rect.width);
-    canvas.height = Math.round(rect.height);
-  }
-}
-if (typeof ResizeObserver !== "undefined") {
-  new ResizeObserver(resizeTrainerCanvas).observe(
-    document.getElementById("trainer-stage") || document.body
-  );
-}
-window.addEventListener("resize", resizeTrainerCanvas);
-setTimeout(resizeTrainerCanvas, 100);
-

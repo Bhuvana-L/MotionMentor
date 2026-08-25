@@ -30,6 +30,16 @@ const ERROR_SUGGESTIONS = {
   uneven_arms:            "Focus on both arms moving together at the same speed.",
 };
 
+const GOAL_LABELS = {
+  general_fitness:   "General Fitness",
+  weight_management: "Weight Management",
+  strength:          "Strength & Muscle",
+  endurance:         "Endurance",
+  flexibility:       "Flexibility & Mobility",
+  facial_yoga:       "Face Workout",
+  stress_relaxation: "Stress & Relaxation",
+};
+
 function render() {
   const raw = sessionStorage.getItem("mm_last_result");
   if (!raw) { window.location.href = "dashboard.html"; return; }
@@ -54,7 +64,9 @@ function render() {
   }
 
   setText("result-exercise", d.exerciseName || "Exercise");
-  setText("result-meta", d.exerciseLevel ? `Level ${d.exerciseLevel}` : "");
+  const goalKey   = d.goal || "";
+  const goalLabel = GOAL_LABELS[goalKey] || goalKey.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+  setText("result-meta", goalLabel);
   setText("r-reps",     reps);
   setText("r-correct",  correct);
   setText("r-form",     `${form}%`);
@@ -64,22 +76,6 @@ function render() {
     document.getElementById("error-card")?.classList.remove("hidden");
     setText("error-label",      ERROR_LABELS[topErr]);
     setText("error-suggestion", ERROR_SUGGESTIONS[topErr] || "");
-  }
-
-  if (d.readyToProgress && d.suggestedLevel) {
-    document.getElementById("progression-card")?.classList.remove("hidden");
-    setText("progression-text", `You've earned enough points to advance to ${d.suggestedLevel}. Ready to level up?`);
-    document.getElementById("level-up-btn")?.addEventListener("click", async () => {
-      try {
-        const res = await apiRequest("/auth/progress-level", {
-          method: "POST",
-          body: { newLevel: d.suggestedLevel },
-        });
-        Auth.setUser(res.user);
-        showToast(`Level updated to ${d.suggestedLevel}!`, "success");
-        document.getElementById("progression-card")?.classList.add("hidden");
-      } catch (err) { showToast(err.message, "error"); }
-    });
   }
 }
 

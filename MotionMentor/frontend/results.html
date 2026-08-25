@@ -4,6 +4,15 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Results – MotionMentor</title>
+<!-- PWA -->
+<link rel="manifest" href="manifest.json" />
+<meta name="theme-color" content="#c8f135" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="MotionMentor" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
 <link rel="stylesheet" href="css/style.css" />
 </head>
 <body class="app-shell">
@@ -26,12 +35,15 @@
 
 <main class="page-body results-page">
   <div class="results-card">
+
+    <!-- Score ring -->
     <div class="results-header">
       <div class="score-ring" id="score-ring">—</div>
       <h2 id="result-exercise">Session Complete</h2>
       <p id="result-meta" class="text-muted mt-4"></p>
     </div>
 
+    <!-- 4 stat boxes -->
     <div class="results-stats">
       <div class="result-stat">
         <div class="val" id="r-reps">—</div>
@@ -51,22 +63,21 @@
       </div>
     </div>
 
-    <div id="error-card" class="card hidden mt-16">
-      <div class="section-title">Main issue to fix</div>
-      <div id="error-label" style="font-weight:600;margin:8px 0 4px"></div>
-      <p id="error-suggestion" class="text-muted" style="font-size:0.88rem"></p>
+    <!-- Main issue -->
+    <div id="error-card" class="card hidden mt-16"
+         style="border-color:rgba(242,73,87,.25);background:rgba(242,73,87,.04)">
+      <div class="section-title" style="color:var(--danger)">Main issue to fix</div>
+      <div id="error-label" style="font-weight:700;margin:8px 0 6px"></div>
+      <p id="error-suggestion" class="text-muted" style="font-size:.88rem"></p>
     </div>
 
-    <div id="progression-card" class="card hidden mt-16" style="border-color:rgba(53,224,161,0.3);background:rgba(53,224,161,0.05)">
-      <div style="color:var(--accent);font-weight:600;margin-bottom:6px">🎉 Level up available!</div>
-      <p style="font-size:0.88rem" id="progression-text"></p>
-      <button class="btn btn-primary btn-sm mt-12" id="level-up-btn">Level Up</button>
-    </div>
-
+    <!-- Actions -->
     <div class="results-actions">
-      <a href="exercises.html" class="btn btn-primary">Train Again</a>
-      <a href="progress.html" class="btn btn-ghost">View Progress</a>
+      <a href="exercises.html" class="btn btn-primary btn-lg">Train Again →</a>
+      <a href="dashboard.html" class="btn btn-ghost btn-lg">Dashboard</a>
+      <a href="progress.html"  class="btn btn-ghost btn-lg">View Progress</a>
     </div>
+
   </div>
 </main>
 

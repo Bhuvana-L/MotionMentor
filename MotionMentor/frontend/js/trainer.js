@@ -1,694 +1,630 @@
 /**
- * trainer.js  –  Canvas-rendered animated human trainer
+ * trainer.js  –  Self-hosted animated SVG exercise trainer
  *
- * Draws a proper human figure on a <canvas>:
- *   - Head with face (eyes, expression)
- *   - Neck, rounded shoulders
- *   - Torso with chest/waist fill
- *   - Upper arms + forearms (rounded caps)
- *   - Thighs + shins (rounded caps)
- *   - Feet
+ * No external dependencies. No CDN. Never blocked.
+ * Each exercise renders as a clean CSS-animated SVG figure
+ * showing the correct movement pattern.
  *
- * Per-exercise pose keyframes are smoothly lerped each frame using
- * requestAnimationFrame so the figure continuously animates the full
- * rep cycle — squat, push-up, lunge, curl, etc.
- *
- * During live session the trainer colour changes on form errors
- * and the speech bubble shows real-time coaching cues.
- *
- * Voice: Web Speech API, with 4-second per-phrase cooldown.
+ * Same public API as before:
+ *   new Trainer({ speechEl, stageEl, voiceToggleEl })
+ *   trainer.setExercise(key)
+ *   trainer.setState(state)
+ *   trainer.demonstrate(exercise)
+ *   trainer.countdown()
+ *   trainer.say(text)
+ *   trainer.toggleVoice()
+ *   trainer.onResize()
  */
 
-/* ─────────────────────────────────────────────────────────────────
-   COLOUR PALETTE
-───────────────────────────────────────────────────────────────── */
-const COLORS = {
-  skin:       "#F5C5A3",
-  skinDark:   "#C68C68",
-  hair:       "#3B2A1A",
-  shirt:      "#35e0a1",
-  shirtDark:  "#1db87a",
-  pants:      "#2a3f6e",
-  pantsDark:  "#1a2a50",
-  shoes:      "#1a1a2e",
-  // state overrides
-  warn:       "#f5a524",
-  celebrate:  "#4aa3ff",
+/* ─── Colour tokens ────────────────────────────────────────────── */
+const T = {
+  skin:     "#F2C49B",
+  skinD:    "#D4956A",
+  outfit:   "#42CCCC",
+  outfitD:  "#1A9090",
+  hair:     "#28160E",
+  shoe:     "#EEEEEE",
+  shoeS:    "#AAAAAA",
+  shoeT:    "#42CCCC",
+  eye:      "#2244AA",
+  lip:      "#CC7766",
 };
 
-/* ─────────────────────────────────────────────────────────────────
-   JOINT KEY  (all coords normalised 0–1 in a 1×1.5 canvas space)
-   head, neck, lShoulder, rShoulder, lElbow, rElbow, lWrist, rWrist,
-   lHip, rHip, lKnee, rKnee, lAnkle, rAnkle
-───────────────────────────────────────────────────────────────── */
-const STAND = {
-  head:      {x:0.50, y:0.06},
-  neck:      {x:0.50, y:0.14},
-  lShoulder: {x:0.35, y:0.19},
-  rShoulder: {x:0.65, y:0.19},
-  lElbow:    {x:0.28, y:0.36},
-  rElbow:    {x:0.72, y:0.36},
-  lWrist:    {x:0.24, y:0.53},
-  rWrist:    {x:0.76, y:0.53},
-  lHip:      {x:0.40, y:0.52},
-  rHip:      {x:0.60, y:0.52},
-  lKnee:     {x:0.39, y:0.72},
-  rKnee:     {x:0.61, y:0.72},
-  lAnkle:    {x:0.38, y:0.92},
-  rAnkle:    {x:0.62, y:0.92},
+/* ─── SVG primitives ────────────────────────────────────────────
+   All figures drawn in a 200×320 viewBox.
+   Origin: feet at y≈295, head top at y≈20.
+─────────────────────────────────────────────────────────────── */
+function svgHead(cx, cy, r = 22) {
+  return `
+    <!-- Head -->
+    <circle cx="${cx}" cy="${cy}" r="${r}" fill="${T.skin}"/>
+    <!-- Hair cap -->
+    <ellipse cx="${cx}" cy="${cy-6}" rx="${r+1}" ry="${r*0.7}" fill="${T.hair}"/>
+    <!-- Ponytail -->
+    <ellipse cx="${cx+r-2}" cy="${cy-10}" rx="8" ry="5" fill="${T.hair}" transform="rotate(-30,${cx+r-2},${cy-10})"/>
+    <circle cx="${cx+r+8}" cy="${cy-2}" r="6" fill="${T.hair}"/>
+    <!-- Face -->
+    <circle cx="${cx-8}" cy="${cy+3}" r="3.5" fill="${T.eye}"/>
+    <circle cx="${cx+8}" cy="${cy+3}" r="3.5" fill="${T.eye}"/>
+    <circle cx="${cx-8}" cy="${cy+3}" r="1.5" fill="#050505"/>
+    <circle cx="${cx+8}" cy="${cy+3}" r="1.5" fill="#050505"/>
+    <path d="M${cx-6},${cy+10} Q${cx},${cy+15} ${cx+6},${cy+10}" stroke="${T.lip}" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+  `;
+}
+
+function svgTorso(x1,y1, x2,y2, x3,y3, x4,y4) {
+  return `<polygon points="${x1},${y1} ${x2},${y2} ${x3},${y3} ${x4},${y4}" fill="${T.outfit}"/>`;
+}
+
+function svgLimb(x1,y1, x2,y2, w, col) {
+  const dx = x2-x1, dy = y2-y1;
+  const len = Math.hypot(dx,dy)||1;
+  const nx = -dy/len*w, ny = dx/len*w;
+  return `<polygon points="${x1+nx},${y1+ny} ${x2+nx},${y2+ny} ${x2-nx},${y2-ny} ${x1-nx},${y1-ny}" fill="${col}" rx="4"/>`;
+}
+
+function svgJoint(cx,cy,r,col) {
+  return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${col}"/>`;
+}
+
+function svgShoe(cx,cy,side=1) {
+  // sole
+  return `
+    <ellipse cx="${cx+side*8}" cy="${cy+8}" rx="18" ry="7" fill="${T.shoeS}"/>
+    <ellipse cx="${cx+side*7}" cy="${cy+5}" rx="16" ry="6" fill="${T.shoe}"/>
+    <ellipse cx="${cx+side*7}" cy="${cy+5}" rx="12" ry="3" fill="${T.shoeT}" opacity="0.7"/>
+  `;
+}
+
+/* ══════════════════════════════════════════════════════════════
+   EXERCISE SVG GENERATORS
+   Each returns a full <svg>…</svg> string with CSS animation.
+══════════════════════════════════════════════════════════════ */
+
+function buildSVG(animCSS, bodyFn) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 320" width="100%" height="100%">
+  <defs>
+    <style>
+      ${animCSS}
+    </style>
+    <!-- soft shadow -->
+    <radialGradient id="shad" cx="50%" cy="100%" r="30%">
+      <stop offset="0%" stop-color="#000" stop-opacity="0.25"/>
+      <stop offset="100%" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="100" cy="308" rx="48" ry="10" fill="url(#shad)"/>
+  ${bodyFn()}
+</svg>`;
+}
+
+/* ─── SQUAT ────────────────────────────────────────────────────── */
+function gifSquat() {
+  return buildSVG(`
+    @keyframes squat {
+      0%,100%{transform:translateY(0)}
+      50%{transform:translateY(38px)}
+    }
+    @keyframes squat-leg {
+      0%,100%{transform:rotate(0deg)}
+      50%{transform:rotate(42deg)}
+    }
+    .sq-body { animation: squat 2s ease-in-out infinite; transform-origin:100px 160px; }
+  `, () => `
+  <g class="sq-body">
+    ${svgHead(100, 42)}
+    <!-- Neck -->
+    <rect x="96" y="63" width="8" height="14" rx="4" fill="${T.skin}"/>
+    <!-- Torso -->
+    <rect x="72" y="77" width="56" height="62" rx="12" fill="${T.outfit}"/>
+    <!-- Waistband -->
+    <rect x="70" y="128" width="60" height="10" rx="4" fill="${T.outfitD}"/>
+    <!-- Arms -->
+    <rect x="44" y="80" width="28" height="14" rx="7" fill="${T.outfit}" transform="rotate(18,58,87)"/>
+    <rect x="32" y="106" width="26" height="12" rx="6" fill="${T.skin}" transform="rotate(-8,45,112)"/>
+    <rect x="128" y="80" width="28" height="14" rx="7" fill="${T.outfit}" transform="rotate(-18,142,87)"/>
+    <rect x="142" y="106" width="26" height="12" rx="6" fill="${T.skin}" transform="rotate(8,155,112)"/>
+    <!-- Hips/Thighs (rotate on squat) -->
+    <rect x="72" y="138" width="22" height="52" rx="9" fill="${T.outfit}" transform-origin="83 138">
+      <animateTransform attributeName="transform" type="rotate" values="0,83,138;40,83,138;0,83,138" dur="2s" repeatCount="indefinite" calcMode="spline" keySplines="0.4 0 0.6 1;0.4 0 0.6 1"/>
+    </rect>
+    <rect x="106" y="138" width="22" height="52" rx="9" fill="${T.outfit}" transform-origin="117 138">
+      <animateTransform attributeName="transform" type="rotate" values="0,117,138;-40,117,138;0,117,138" dur="2s" repeatCount="indefinite" calcMode="spline" keySplines="0.4 0 0.6 1;0.4 0 0.6 1"/>
+    </rect>
+    <!-- Shins -->
+    <rect x="74" y="188" width="18" height="46" rx="8" fill="${T.outfit}" transform-origin="83 188">
+      <animateTransform attributeName="transform" type="rotate" values="0,83,188;-40,83,188;0,83,188" dur="2s" repeatCount="indefinite" calcMode="spline" keySplines="0.4 0 0.6 1;0.4 0 0.6 1"/>
+    </rect>
+    <rect x="108" y="188" width="18" height="46" rx="8" fill="${T.outfit}" transform-origin="117 188">
+      <animateTransform attributeName="transform" type="rotate" values="0,117,188;40,117,188;0,117,188" dur="2s" repeatCount="indefinite" calcMode="spline" keySplines="0.4 0 0.6 1;0.4 0 0.6 1"/>
+    </rect>
+    <!-- Shoes -->
+    ${svgShoe(78, 286, -1)}
+    ${svgShoe(118, 286, 1)}
+  </g>`);
+}
+
+/* ─── PUSH-UP ───────────────────────────────────────────────────── */
+function gifPushup() {
+  return buildSVG(`
+    @keyframes pu {
+      0%,100%{transform:translateY(0)}
+      50%{transform:translateY(16px)}
+    }
+    .pu-body { animation: pu 1.8s ease-in-out infinite; transform-origin:100px 200px; }
+  `, () => `
+  <g transform="rotate(-15,100,200)">
+    <g class="pu-body">
+      ${svgHead(46, 162)}
+      <rect x="52" y="172" width="90" height="22" rx="10" fill="${T.outfit}"/>
+      <!-- left arm up -->
+      <rect x="30" y="168" width="24" height="12" rx="6" fill="${T.outfit}" transform="rotate(55,42,174)"/>
+      <rect x="22" y="204" width="22" height="10" rx="5" fill="${T.skin}" transform="rotate(-10,33,209)"/>
+      <!-- right arm up -->
+      <rect x="128" y="168" width="24" height="12" rx="6" fill="${T.outfit}" transform="rotate(-55,140,174)"/>
+      <rect x="140" y="204" width="22" height="10" rx="5" fill="${T.skin}" transform="rotate(10,151,209)"/>
+      <!-- legs -->
+      <rect x="80" y="192" width="80" height="18" rx="8" fill="${T.outfit}"/>
+      ${svgShoe(155, 202, 1)}
+    </g>
+  </g>`);
+}
+
+/* ─── LUNGE ────────────────────────────────────────────────────── */
+function gifLunge() {
+  return buildSVG(`
+    @keyframes lunge {
+      0%,100%{transform:translateY(0)}
+      50%{transform:translateY(22px)}
+    }
+    .lu-body { animation: lunge 2s ease-in-out infinite; transform-origin:100px 160px; }
+  `, () => `
+  <g class="lu-body">
+    ${svgHead(100, 42)}
+    <rect x="96" y="63" width="8" height="14" rx="4" fill="${T.skin}"/>
+    <rect x="74" y="77" width="52" height="60" rx="12" fill="${T.outfit}"/>
+    <!-- Arms natural hang -->
+    <rect x="52" y="80" width="14" height="40" rx="7" fill="${T.outfit}"/>
+    <rect x="54" y="118" width="12" height="30" rx="6" fill="${T.skin}"/>
+    <rect x="134" y="80" width="14" height="40" rx="7" fill="${T.outfit}"/>
+    <rect x="136" y="118" width="12" height="30" rx="6" fill="${T.skin}"/>
+    <!-- Front leg (left) bent -->
+    <rect x="76" y="137" width="20" height="50" rx="9" fill="${T.outfit}" transform="rotate(-18,86,137)"/>
+    <rect x="68" y="180" width="18" height="46" rx="8" fill="${T.outfit}" transform="rotate(22,77,180)"/>
+    ${svgShoe(62, 278, -1)}
+    <!-- Back leg (right) extended -->
+    <rect x="104" y="137" width="20" height="50" rx="9" fill="${T.outfit}" transform="rotate(22,114,137)"/>
+    <rect x="116" y="182" width="18" height="44" rx="8" fill="${T.outfit}" transform="rotate(-8,125,182)"/>
+    ${svgShoe(128, 282, 1)}
+  </g>`);
+}
+
+/* ─── JUMPING JACKS ─────────────────────────────────────────────── */
+function gifJumpingJack() {
+  return buildSVG(`
+    @keyframes jj-arm-l {
+      0%,100%{transform:rotate(0deg)}
+      50%{transform:rotate(-125deg)}
+    }
+    @keyframes jj-arm-r {
+      0%,100%{transform:rotate(0deg)}
+      50%{transform:rotate(125deg)}
+    }
+    @keyframes jj-leg-l {
+      0%,100%{transform:rotate(0deg)}
+      50%{transform:rotate(-30deg)}
+    }
+    @keyframes jj-leg-r {
+      0%,100%{transform:rotate(0deg)}
+      50%{transform:rotate(30deg)}
+    }
+    .jj-arm-l { animation: jj-arm-l 0.9s ease-in-out infinite; transform-origin:84px 92px; }
+    .jj-arm-r { animation: jj-arm-r 0.9s ease-in-out infinite; transform-origin:116px 92px; }
+    .jj-leg-l { animation: jj-leg-l 0.9s ease-in-out infinite; transform-origin:88px 148px; }
+    .jj-leg-r { animation: jj-leg-r 0.9s ease-in-out infinite; transform-origin:112px 148px; }
+  `, () => `
+    ${svgHead(100, 42)}
+    <rect x="96" y="63" width="8" height="14" rx="4" fill="${T.skin}"/>
+    <rect x="76" y="77" width="48" height="62" rx="12" fill="${T.outfit}"/>
+    <!-- Arms -->
+    <g class="jj-arm-l">
+      <rect x="54" y="83" width="30" height="13" rx="6" fill="${T.outfit}"/>
+      <rect x="36" y="96" width="26" height="12" rx="6" fill="${T.skin}"/>
+    </g>
+    <g class="jj-arm-r">
+      <rect x="116" y="83" width="30" height="13" rx="6" fill="${T.outfit}"/>
+      <rect x="138" y="96" width="26" height="12" rx="6" fill="${T.skin}"/>
+    </g>
+    <!-- Legs -->
+    <g class="jj-leg-l">
+      <rect x="76" y="139" width="20" height="50" rx="9" fill="${T.outfit}"/>
+      <rect x="78" y="185" width="18" height="46" rx="8" fill="${T.outfit}"/>
+      ${svgShoe(74, 286, -1)}
+    </g>
+    <g class="jj-leg-r">
+      <rect x="104" y="139" width="20" height="50" rx="9" fill="${T.outfit}"/>
+      <rect x="106" y="185" width="18" height="46" rx="8" fill="${T.outfit}"/>
+      ${svgShoe(112, 286, 1)}
+    </g>
+  `);
+}
+
+/* ─── PLANK ─────────────────────────────────────────────────────── */
+function gifPlank() {
+  return buildSVG(`
+    @keyframes pl-breath {
+      0%,100%{transform:translateY(0)}
+      50%{transform:translateY(3px)}
+    }
+    .pl-body { animation: pl-breath 3s ease-in-out infinite; }
+  `, () => `
+  <g transform="translate(10,80) rotate(-8,100,160)">
+    <g class="pl-body">
+      ${svgHead(36, 148)}
+      <!-- Body horizontal -->
+      <rect x="46" y="152" width="116" height="20" rx="10" fill="${T.outfit}"/>
+      <!-- Shoulders/arms down -->
+      <rect x="40" y="160" width="14" height="38" rx="7" fill="${T.outfit}" transform="rotate(10,47,168)"/>
+      <rect x="36" y="192" width="12" height="14" rx="6" fill="${T.skin}"/>
+      <rect x="126" y="160" width="14" height="38" rx="7" fill="${T.outfit}" transform="rotate(-10,133,168)"/>
+      <rect x="130" y="192" width="12" height="14" rx="6" fill="${T.skin}"/>
+      <!-- Legs flat -->
+      <rect x="162" y="152" width="28" height="18" rx="8" fill="${T.outfit}"/>
+      ${svgShoe(174, 165, 1)}
+    </g>
+  </g>`);
+}
+
+/* ─── HIGH KNEES ─────────────────────────────────────────────────── */
+function gifHighKnees() {
+  return buildSVG(`
+    @keyframes hk-kl {
+      0%,100%{transform:rotate(0deg)}
+      25%{transform:rotate(-70deg)}
+      75%{transform:rotate(0deg)}
+    }
+    @keyframes hk-kr {
+      0%,50%{transform:rotate(0deg)}
+      75%{transform:rotate(-70deg)}
+    }
+    @keyframes hk-al {
+      0%,100%{transform:rotate(0deg)}
+      25%{transform:rotate(40deg)}
+      75%{transform:rotate(0deg)}
+    }
+    @keyframes hk-ar {
+      0%,50%{transform:rotate(0deg)}
+      75%{transform:rotate(40deg)}
+    }
+    .hk-kl { animation: hk-kl 0.7s ease-in-out infinite; transform-origin:88px 148px; }
+    .hk-kr { animation: hk-kr 0.7s ease-in-out infinite; transform-origin:112px 148px; }
+    .hk-al { animation: hk-al 0.7s ease-in-out infinite; transform-origin:80px 92px; }
+    .hk-ar { animation: hk-ar 0.7s ease-in-out infinite; transform-origin:120px 92px; }
+  `, () => `
+    ${svgHead(100, 42)}
+    <rect x="96" y="63" width="8" height="14" rx="4" fill="${T.skin}"/>
+    <rect x="76" y="77" width="48" height="62" rx="12" fill="${T.outfit}"/>
+    <g class="hk-al">
+      <rect x="56" y="84" width="14" height="38" rx="7" fill="${T.outfit}"/>
+      <rect x="56" y="118" width="12" height="28" rx="6" fill="${T.skin}"/>
+    </g>
+    <g class="hk-ar">
+      <rect x="130" y="84" width="14" height="38" rx="7" fill="${T.outfit}"/>
+      <rect x="130" y="118" width="12" height="28" rx="6" fill="${T.skin}"/>
+    </g>
+    <g class="hk-kl">
+      <rect x="76" y="139" width="20" height="50" rx="9" fill="${T.outfit}"/>
+      <rect x="78" y="185" width="18" height="42" rx="8" fill="${T.outfit}"/>
+      ${svgShoe(74, 278, -1)}
+    </g>
+    <g class="hk-kr">
+      <rect x="104" y="139" width="20" height="50" rx="9" fill="${T.outfit}"/>
+      <rect x="106" y="185" width="18" height="42" rx="8" fill="${T.outfit}"/>
+      ${svgShoe(112, 278, 1)}
+    </g>
+  `);
+}
+
+/* ─── GLUTE BRIDGE ─────────────────────────────────────────────── */
+function gifGluteBridge() {
+  return buildSVG(`
+    @keyframes gb {
+      0%,100%{transform:translateY(0)}
+      50%{transform:translateY(-32px)}
+    }
+    .gb-hips { animation: gb 2s ease-in-out infinite; transform-origin:100px 200px; }
+  `, () => `
+  <g transform="translate(0,20)">
+    <!-- Ground -->
+    <rect x="20" y="290" width="160" height="6" rx="3" fill="#1e1e1e"/>
+    <!-- Head (lying down) -->
+    <circle cx="38" cy="260" r="22" fill="${T.skin}"/>
+    <ellipse cx="38" cy="254" rx="23" ry="16" fill="${T.hair}"/>
+    <!-- Upper body flat -->
+    <rect x="46" y="250" width="60" height="22" rx="10" fill="${T.outfit}"/>
+    <!-- Arms flat -->
+    <rect x="44" y="258" width="14" height="40" rx="7" fill="${T.outfit}" transform="rotate(-80,51,265)"/>
+    <rect x="104" y="258" width="14" height="40" rx="7" fill="${T.outfit}" transform="rotate(80,111,265)"/>
+    <!-- Hips / thighs (animated up) -->
+    <g class="gb-hips">
+      <rect x="78" y="225" width="44" height="22" rx="10" fill="${T.outfit}"/>
+      <rect x="72" y="242" width="22" height="44" rx="9" fill="${T.outfit}" transform="rotate(-38,83,242)"/>
+      <rect x="106" y="242" width="22" height="44" rx="9" fill="${T.outfit}" transform="rotate(38,117,242)"/>
+    </g>
+    <!-- Shins/feet flat on ground -->
+    <rect x="62" y="272" width="18" height="38" rx="8" fill="${T.outfit}"/>
+    <rect x="120" y="272" width="18" height="38" rx="8" fill="${T.outfit}"/>
+    ${svgShoe(62, 300, -1)}
+    ${svgShoe(122, 300, 1)}
+  </g>`);
+}
+
+/* ─── MOUNTAIN CLIMBER ─────────────────────────────────────────── */
+function gifMountainClimber() {
+  return buildSVG(`
+    @keyframes mc-l {
+      0%,100%{transform:rotate(0deg)}
+      50%{transform:rotate(-55deg)}
+    }
+    @keyframes mc-r {
+      0%,50%{transform:rotate(-55deg)}
+      100%{transform:rotate(0deg)}
+    }
+    .mc-ll { animation: mc-l 0.7s ease-in-out infinite; transform-origin:88px 195px; }
+    .mc-rl { animation: mc-r 0.7s ease-in-out infinite; transform-origin:112px 195px; }
+  `, () => `
+  <g transform="rotate(-12,100,190)">
+    ${svgHead(42, 162)}
+    <rect x="52" y="168" width="100" height="20" rx="10" fill="${T.outfit}"/>
+    <rect x="36" y="170" width="14" height="36" rx="7" fill="${T.outfit}" transform="rotate(14,43,178)"/>
+    <rect x="30" y="200" width="12" height="14" rx="6" fill="${T.skin}"/>
+    <rect x="132" y="170" width="14" height="36" rx="7" fill="${T.outfit}" transform="rotate(-14,139,178)"/>
+    <rect x="136" y="200" width="12" height="14" rx="6" fill="${T.skin}"/>
+    <g class="mc-ll">
+      <rect x="76" y="186" width="20" height="48" rx="9" fill="${T.outfit}"/>
+      <rect x="78" y="228" width="18" height="40" rx="8" fill="${T.outfit}"/>
+    </g>
+    <g class="mc-rl">
+      <rect x="104" y="186" width="20" height="48" rx="9" fill="${T.outfit}"/>
+      <rect x="106" y="228" width="18" height="40" rx="8" fill="${T.outfit}"/>
+    </g>
+  </g>`);
+}
+
+/* ─── WALL SIT ──────────────────────────────────────────────────── */
+function gifWallSit() {
+  return buildSVG(`
+    @keyframes ws-breath {
+      0%,100%{transform:scaleY(1)}
+      50%{transform:scaleY(1.02)}
+    }
+    .ws-body { animation: ws-breath 3s ease-in-out infinite; transform-origin:100px 150px; }
+  `, () => `
+  <!-- Wall -->
+  <rect x="148" y="40" width="12" height="260" rx="4" fill="#1A9090" opacity="0.4"/>
+  <g class="ws-body">
+    ${svgHead(100, 50)}
+    <rect x="96" y="71" width="8" height="14" rx="4" fill="${T.skin}"/>
+    <!-- Torso upright against wall -->
+    <rect x="76" y="85" width="52" height="72" rx="12" fill="${T.outfit}"/>
+    <!-- Arms at sides -->
+    <rect x="56" y="88" width="14" height="48" rx="7" fill="${T.outfit}"/>
+    <rect x="58" y="132" width="12" height="32" rx="6" fill="${T.skin}"/>
+    <rect x="130" y="88" width="14" height="48" rx="7" fill="${T.outfit}"/>
+    <rect x="132" y="132" width="12" height="32" rx="6" fill="${T.skin}"/>
+    <!-- Thighs horizontal (90°) -->
+    <rect x="62" y="157" width="76" height="20" rx="8" fill="${T.outfit}" transform="rotate(0,100,167)"/>
+    <!-- Shins vertical down -->
+    <rect x="70" y="175" width="18" height="68" rx="8" fill="${T.outfit}"/>
+    <rect x="112" y="175" width="18" height="68" rx="8" fill="${T.outfit}"/>
+    ${svgShoe(72, 296, -1)}
+    ${svgShoe(118, 296, 1)}
+  </g>`);
+}
+
+/* ─── CALF RAISE ────────────────────────────────────────────────── */
+function gifCalfRaise() {
+  return buildSVG(`
+    @keyframes cr {
+      0%,100%{transform:translateY(0)}
+      50%{transform:translateY(-22px)}
+    }
+    .cr-body { animation: cr 1.4s ease-in-out infinite; transform-origin:100px 200px; }
+  `, () => `
+  <g class="cr-body">
+    ${svgHead(100, 42)}
+    <rect x="96" y="63" width="8" height="14" rx="4" fill="${T.skin}"/>
+    <rect x="76" y="77" width="48" height="62" rx="12" fill="${T.outfit}"/>
+    <rect x="58" y="80" width="14" height="42" rx="7" fill="${T.outfit}"/>
+    <rect x="60" y="118" width="12" height="30" rx="6" fill="${T.skin}"/>
+    <rect x="128" y="80" width="14" height="42" rx="7" fill="${T.outfit}"/>
+    <rect x="130" y="118" width="12" height="30" rx="6" fill="${T.skin}"/>
+    <rect x="78" y="139" width="20" height="52" rx="9" fill="${T.outfit}"/>
+    <rect x="102" y="139" width="20" height="52" rx="9" fill="${T.outfit}"/>
+    <rect x="80" y="188" width="18" height="50" rx="8" fill="${T.outfit}"/>
+    <rect x="102" y="188" width="18" height="50" rx="8" fill="${T.outfit}"/>
+    ${svgShoe(78, 292, -1)}
+    ${svgShoe(110, 292, 1)}
+  </g>`);
+}
+
+/* ─── BURPEE ────────────────────────────────────────────────────── */
+function gifBurpee() {
+  return buildSVG(`
+    @keyframes bu {
+      0%,20%{transform:translateY(0) scale(1)}
+      40%,60%{transform:translateY(80px) scale(0.85)}
+      80%,100%{transform:translateY(-20px) scale(1.05)}
+    }
+    .bu-body { animation: bu 2.4s ease-in-out infinite; transform-origin:100px 180px; }
+  `, () => `
+  <g class="bu-body">
+    ${svgHead(100, 42)}
+    <rect x="96" y="63" width="8" height="14" rx="4" fill="${T.skin}"/>
+    <rect x="76" y="77" width="48" height="60" rx="12" fill="${T.outfit}"/>
+    <rect x="44" y="76" width="14" height="40" rx="7" fill="${T.outfit}" transform="rotate(-30,51,83)"/>
+    <rect x="142" y="76" width="14" height="40" rx="7" fill="${T.outfit}" transform="rotate(30,149,83)"/>
+    <rect x="78" y="137" width="20" height="52" rx="9" fill="${T.outfit}"/>
+    <rect x="102" y="137" width="20" height="52" rx="9" fill="${T.outfit}"/>
+    <rect x="80" y="185" width="18" height="46" rx="8" fill="${T.outfit}"/>
+    <rect x="102" y="185" width="18" height="46" rx="8" fill="${T.outfit}"/>
+    ${svgShoe(78, 284, -1)}
+    ${svgShoe(110, 284, 1)}
+  </g>`);
+}
+
+/* ─── GENERIC STANDING (for any unmapped exercise) ─────────────── */
+function gifGeneric(name="") {
+  return buildSVG(`
+    @keyframes gen {
+      0%,100%{transform:translateY(0)}
+      50%{transform:translateY(-8px)}
+    }
+    .gen-body { animation: gen 2s ease-in-out infinite; transform-origin:100px 180px; }
+    .gen-label { font:bold 13px sans-serif; fill:#42CCCC; text-anchor:middle; }
+  `, () => `
+  <g class="gen-body">
+    ${svgHead(100, 42)}
+    <rect x="96" y="63" width="8" height="14" rx="4" fill="${T.skin}"/>
+    <rect x="76" y="77" width="48" height="62" rx="12" fill="${T.outfit}"/>
+    <rect x="58" y="80" width="14" height="42" rx="7" fill="${T.outfit}"/>
+    <rect x="60" y="118" width="12" height="30" rx="6" fill="${T.skin}"/>
+    <rect x="128" y="80" width="14" height="42" rx="7" fill="${T.outfit}"/>
+    <rect x="130" y="118" width="12" height="30" rx="6" fill="${T.skin}"/>
+    <rect x="78" y="139" width="20" height="52" rx="9" fill="${T.outfit}"/>
+    <rect x="102" y="139" width="20" height="52" rx="9" fill="${T.outfit}"/>
+    <rect x="80" y="188" width="18" height="50" rx="8" fill="${T.outfit}"/>
+    <rect x="102" y="188" width="18" height="50" rx="8" fill="${T.outfit}"/>
+    ${svgShoe(78, 292, -1)}
+    ${svgShoe(110, 292, 1)}
+  </g>
+  <text class="gen-label" x="100" y="316">${name}</text>`);
+}
+
+/* ─── Exercise → SVG builder map ───────────────────────────────── */
+const EXERCISE_SVGS = {
+  squat:             gifSquat,
+  jump_squat:        gifSquat,
+  pushup:            gifPushup,
+  incline_pushup:    gifPushup,
+  pike_pushup:       gifPushup,
+  tricep_dip:        gifPushup,
+  lunge:             gifLunge,
+  step_up:           gifLunge,
+  skater_jump:       gifLunge,
+  skater_step:       gifLunge,
+  jumping_jack:      gifJumpingJack,
+  plank:             gifPlank,
+  bird_dog:          gifPlank,
+  mountain_climber:  gifMountainClimber,
+  high_knees:        gifHighKnees,
+  butt_kicks:        gifHighKnees,
+  marching_in_place: gifHighKnees,
+  glute_bridge:      gifGluteBridge,
+  sit_up:            gifGluteBridge,
+  crunch:            gifGluteBridge,
+  wall_sit:          gifWallSit,
+  calf_raise:        gifCalfRaise,
+  burpee:            gifBurpee,
 };
 
-/* Named pose library  ─────────────────────────────────────────── */
-const POSES = {
-  stand: STAND,
-
-  squat_down: {
-    head:      {x:0.50, y:0.20},
-    neck:      {x:0.50, y:0.27},
-    lShoulder: {x:0.35, y:0.32},
-    rShoulder: {x:0.65, y:0.32},
-    lElbow:    {x:0.28, y:0.43},
-    rElbow:    {x:0.72, y:0.43},
-    lWrist:    {x:0.26, y:0.55},
-    rWrist:    {x:0.74, y:0.55},
-    lHip:      {x:0.38, y:0.60},
-    rHip:      {x:0.62, y:0.60},
-    lKnee:     {x:0.26, y:0.72},
-    rKnee:     {x:0.74, y:0.72},
-    lAnkle:    {x:0.22, y:0.92},
-    rAnkle:    {x:0.78, y:0.92},
-  },
-
-  pushup_up: {
-    head:      {x:0.50, y:0.18},
-    neck:      {x:0.50, y:0.24},
-    lShoulder: {x:0.34, y:0.26},
-    rShoulder: {x:0.66, y:0.26},
-    lElbow:    {x:0.24, y:0.36},
-    rElbow:    {x:0.76, y:0.36},
-    lWrist:    {x:0.17, y:0.48},
-    rWrist:    {x:0.83, y:0.48},
-    lHip:      {x:0.40, y:0.47},
-    rHip:      {x:0.60, y:0.47},
-    lKnee:     {x:0.40, y:0.66},
-    rKnee:     {x:0.60, y:0.66},
-    lAnkle:    {x:0.40, y:0.88},
-    rAnkle:    {x:0.60, y:0.88},
-  },
-
-  pushup_down: {
-    head:      {x:0.50, y:0.22},
-    neck:      {x:0.50, y:0.28},
-    lShoulder: {x:0.34, y:0.30},
-    rShoulder: {x:0.66, y:0.30},
-    lElbow:    {x:0.22, y:0.38},
-    rElbow:    {x:0.78, y:0.38},
-    lWrist:    {x:0.15, y:0.44},
-    rWrist:    {x:0.85, y:0.44},
-    lHip:      {x:0.40, y:0.49},
-    rHip:      {x:0.60, y:0.49},
-    lKnee:     {x:0.40, y:0.68},
-    rKnee:     {x:0.60, y:0.68},
-    lAnkle:    {x:0.40, y:0.90},
-    rAnkle:    {x:0.60, y:0.90},
-  },
-
-  lunge_down: {
-    head:      {x:0.50, y:0.08},
-    neck:      {x:0.50, y:0.15},
-    lShoulder: {x:0.36, y:0.21},
-    rShoulder: {x:0.64, y:0.21},
-    lElbow:    {x:0.30, y:0.37},
-    rElbow:    {x:0.70, y:0.37},
-    lWrist:    {x:0.26, y:0.54},
-    rWrist:    {x:0.74, y:0.54},
-    lHip:      {x:0.42, y:0.52},
-    rHip:      {x:0.58, y:0.52},
-    lKnee:     {x:0.33, y:0.68},
-    rKnee:     {x:0.68, y:0.78},
-    lAnkle:    {x:0.29, y:0.92},
-    rAnkle:    {x:0.74, y:0.94},
-  },
-
-  curl_up: {
-    head:      {x:0.50, y:0.06},
-    neck:      {x:0.50, y:0.14},
-    lShoulder: {x:0.35, y:0.19},
-    rShoulder: {x:0.65, y:0.19},
-    lElbow:    {x:0.30, y:0.35},
-    rElbow:    {x:0.70, y:0.35},
-    lWrist:    {x:0.36, y:0.22},
-    rWrist:    {x:0.64, y:0.22},
-    lHip:      {x:0.40, y:0.52},
-    rHip:      {x:0.60, y:0.52},
-    lKnee:     {x:0.39, y:0.72},
-    rKnee:     {x:0.61, y:0.72},
-    lAnkle:    {x:0.38, y:0.92},
-    rAnkle:    {x:0.62, y:0.92},
-  },
-
-  press_up: {
-    head:      {x:0.50, y:0.06},
-    neck:      {x:0.50, y:0.14},
-    lShoulder: {x:0.35, y:0.19},
-    rShoulder: {x:0.65, y:0.19},
-    lElbow:    {x:0.28, y:0.13},
-    rElbow:    {x:0.72, y:0.13},
-    lWrist:    {x:0.27, y:0.03},
-    rWrist:    {x:0.73, y:0.03},
-    lHip:      {x:0.40, y:0.52},
-    rHip:      {x:0.60, y:0.52},
-    lKnee:     {x:0.39, y:0.72},
-    rKnee:     {x:0.61, y:0.72},
-    lAnkle:    {x:0.38, y:0.92},
-    rAnkle:    {x:0.62, y:0.92},
-  },
-
-  jack_open: {
-    head:      {x:0.50, y:0.06},
-    neck:      {x:0.50, y:0.14},
-    lShoulder: {x:0.35, y:0.19},
-    rShoulder: {x:0.65, y:0.19},
-    lElbow:    {x:0.18, y:0.10},
-    rElbow:    {x:0.82, y:0.10},
-    lWrist:    {x:0.08, y:0.04},
-    rWrist:    {x:0.92, y:0.04},
-    lHip:      {x:0.40, y:0.52},
-    rHip:      {x:0.60, y:0.52},
-    lKnee:     {x:0.28, y:0.72},
-    rKnee:     {x:0.72, y:0.72},
-    lAnkle:    {x:0.18, y:0.92},
-    rAnkle:    {x:0.82, y:0.92},
-  },
-
-  plank_pose: {
-    head:      {x:0.18, y:0.22},
-    neck:      {x:0.24, y:0.28},
-    lShoulder: {x:0.30, y:0.31},
-    rShoulder: {x:0.30, y:0.31},
-    lElbow:    {x:0.22, y:0.42},
-    rElbow:    {x:0.38, y:0.42},
-    lWrist:    {x:0.14, y:0.52},
-    rWrist:    {x:0.46, y:0.52},
-    lHip:      {x:0.58, y:0.36},
-    rHip:      {x:0.58, y:0.36},
-    lKnee:     {x:0.72, y:0.42},
-    rKnee:     {x:0.72, y:0.42},
-    lAnkle:    {x:0.86, y:0.48},
-    rAnkle:    {x:0.86, y:0.48},
-  },
-
-  glute_bridge_up: {
-    head:      {x:0.50, y:0.88},
-    neck:      {x:0.50, y:0.82},
-    lShoulder: {x:0.35, y:0.78},
-    rShoulder: {x:0.65, y:0.78},
-    lElbow:    {x:0.22, y:0.78},
-    rElbow:    {x:0.78, y:0.78},
-    lWrist:    {x:0.15, y:0.88},
-    rWrist:    {x:0.85, y:0.88},
-    lHip:      {x:0.40, y:0.54},
-    rHip:      {x:0.60, y:0.54},
-    lKnee:     {x:0.32, y:0.40},
-    rKnee:     {x:0.68, y:0.40},
-    lAnkle:    {x:0.28, y:0.60},
-    rAnkle:    {x:0.72, y:0.60},
-  },
-
-  high_knee_l: {
-    head:      {x:0.50, y:0.06},
-    neck:      {x:0.50, y:0.14},
-    lShoulder: {x:0.35, y:0.19},
-    rShoulder: {x:0.65, y:0.19},
-    lElbow:    {x:0.68, y:0.30},
-    rElbow:    {x:0.32, y:0.30},
-    lWrist:    {x:0.74, y:0.20},
-    rWrist:    {x:0.26, y:0.20},
-    lHip:      {x:0.40, y:0.52},
-    rHip:      {x:0.60, y:0.52},
-    lKnee:     {x:0.37, y:0.38},
-    rKnee:     {x:0.61, y:0.72},
-    lAnkle:    {x:0.38, y:0.34},
-    rAnkle:    {x:0.62, y:0.92},
-  },
-
-  high_knee_r: {
-    head:      {x:0.50, y:0.06},
-    neck:      {x:0.50, y:0.14},
-    lShoulder: {x:0.35, y:0.19},
-    rShoulder: {x:0.65, y:0.19},
-    lElbow:    {x:0.32, y:0.30},
-    rElbow:    {x:0.68, y:0.30},
-    lWrist:    {x:0.26, y:0.20},
-    rWrist:    {x:0.74, y:0.20},
-    lHip:      {x:0.40, y:0.52},
-    rHip:      {x:0.60, y:0.52},
-    lKnee:     {x:0.39, y:0.72},
-    rKnee:     {x:0.63, y:0.38},
-    lAnkle:    {x:0.38, y:0.92},
-    rAnkle:    {x:0.62, y:0.34},
-  },
-
-  mountain_climber_l: {
-    head:      {x:0.18, y:0.22},
-    neck:      {x:0.24, y:0.28},
-    lShoulder: {x:0.30, y:0.31},
-    rShoulder: {x:0.30, y:0.31},
-    lElbow:    {x:0.22, y:0.42},
-    rElbow:    {x:0.38, y:0.42},
-    lWrist:    {x:0.14, y:0.52},
-    rWrist:    {x:0.46, y:0.52},
-    lHip:      {x:0.58, y:0.36},
-    rHip:      {x:0.58, y:0.36},
-    lKnee:     {x:0.47, y:0.42},
-    rKnee:     {x:0.72, y:0.42},
-    lAnkle:    {x:0.42, y:0.36},
-    rAnkle:    {x:0.86, y:0.48},
-  },
-
-  wall_sit: {
-    head:      {x:0.50, y:0.06},
-    neck:      {x:0.50, y:0.14},
-    lShoulder: {x:0.35, y:0.19},
-    rShoulder: {x:0.65, y:0.19},
-    lElbow:    {x:0.25, y:0.35},
-    rElbow:    {x:0.75, y:0.35},
-    lWrist:    {x:0.20, y:0.52},
-    rWrist:    {x:0.80, y:0.52},
-    lHip:      {x:0.38, y:0.55},
-    rHip:      {x:0.62, y:0.55},
-    lKnee:     {x:0.24, y:0.72},
-    rKnee:     {x:0.76, y:0.72},
-    lAnkle:    {x:0.24, y:0.92},
-    rAnkle:    {x:0.76, y:0.92},
-  },
-
-  calf_raise_up: {
-    head:      {x:0.50, y:0.04},
-    neck:      {x:0.50, y:0.12},
-    lShoulder: {x:0.35, y:0.17},
-    rShoulder: {x:0.65, y:0.17},
-    lElbow:    {x:0.28, y:0.34},
-    rElbow:    {x:0.72, y:0.34},
-    lWrist:    {x:0.24, y:0.51},
-    rWrist:    {x:0.76, y:0.51},
-    lHip:      {x:0.40, y:0.50},
-    rHip:      {x:0.60, y:0.50},
-    lKnee:     {x:0.39, y:0.70},
-    rKnee:     {x:0.61, y:0.70},
-    lAnkle:    {x:0.38, y:0.86},
-    rAnkle:    {x:0.62, y:0.86},
-  },
-
-  burpee_jump: {
-    head:      {x:0.50, y:0.02},
-    neck:      {x:0.50, y:0.10},
-    lShoulder: {x:0.35, y:0.15},
-    rShoulder: {x:0.65, y:0.15},
-    lElbow:    {x:0.18, y:0.08},
-    rElbow:    {x:0.82, y:0.08},
-    lWrist:    {x:0.10, y:0.02},
-    rWrist:    {x:0.90, y:0.02},
-    lHip:      {x:0.40, y:0.48},
-    rHip:      {x:0.60, y:0.48},
-    lKnee:     {x:0.36, y:0.68},
-    rKnee:     {x:0.64, y:0.68},
-    lAnkle:    {x:0.34, y:0.86},
-    rAnkle:    {x:0.66, y:0.86},
-  },
-
-  situp_up: {
-    head:      {x:0.50, y:0.14},
-    neck:      {x:0.50, y:0.22},
-    lShoulder: {x:0.35, y:0.30},
-    rShoulder: {x:0.65, y:0.30},
-    lElbow:    {x:0.24, y:0.22},
-    rElbow:    {x:0.76, y:0.22},
-    lWrist:    {x:0.30, y:0.16},
-    rWrist:    {x:0.70, y:0.16},
-    lHip:      {x:0.40, y:0.60},
-    rHip:      {x:0.60, y:0.60},
-    lKnee:     {x:0.30, y:0.76},
-    rKnee:     {x:0.70, y:0.76},
-    lAnkle:    {x:0.26, y:0.93},
-    rAnkle:    {x:0.74, y:0.93},
-  },
-
-  situp_down: {
-    head:      {x:0.50, y:0.82},
-    neck:      {x:0.50, y:0.75},
-    lShoulder: {x:0.35, y:0.70},
-    rShoulder: {x:0.65, y:0.70},
-    lElbow:    {x:0.22, y:0.70},
-    rElbow:    {x:0.78, y:0.70},
-    lWrist:    {x:0.28, y:0.64},
-    rWrist:    {x:0.72, y:0.64},
-    lHip:      {x:0.40, y:0.60},
-    rHip:      {x:0.60, y:0.60},
-    lKnee:     {x:0.30, y:0.76},
-    rKnee:     {x:0.70, y:0.76},
-    lAnkle:    {x:0.26, y:0.93},
-    rAnkle:    {x:0.74, y:0.93},
-  },
-};
-
-/* exercise key → animation keyframes + timing ─────────────────── */
-const EXERCISE_ANIMS = {
-  squat:            { frames: ["stand","squat_down"],           period: 2000 },
-  pushup:           { frames: ["pushup_up","pushup_down"],      period: 1800 },
-  lunge:            { frames: ["stand","lunge_down"],           period: 2000 },
-  bicep_curl:       { frames: ["stand","curl_up"],              period: 1600 },
-  shoulder_press:   { frames: ["stand","press_up"],             period: 1800 },
-  jumping_jack:     { frames: ["stand","jack_open"],            period: 1000 },
-  plank:            { frames: ["plank_pose","plank_pose"],      period: 3000 },
-  glute_bridge:     { frames: ["stand","glute_bridge_up"],      period: 2000 },
-  high_knees:       { frames: ["high_knee_l","high_knee_r"],    period: 700  },
-  mountain_climber: { frames: ["plank_pose","mountain_climber_l"], period: 700 },
-  wall_sit:         { frames: ["wall_sit","wall_sit"],          period: 3000 },
-  calf_raise:       { frames: ["stand","calf_raise_up"],        period: 1400 },
-  burpee:           { frames: ["stand","pushup_down","burpee_jump"], period: 2400 },
-  sit_up:           { frames: ["situp_down","situp_up"],        period: 2000 },
-  crunch:           { frames: ["situp_down","situp_up"],        period: 1600 },
-};
-
-/* ─────────────────────────────────────────────────────────────────
-   LERP helpers
-───────────────────────────────────────────────────────────────── */
-function lerpPt(a, b, t) {
-  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-}
-function lerpPose(a, b, t) {
-  const out = {};
-  for (const k of Object.keys(a)) out[k] = lerpPt(a[k], b[k], t);
-  return out;
-}
-/** Evaluate multi-keyframe animation at normalised time t ∈ [0,1] */
-function evalAnim(frames, t) {
-  const n = frames.length - 1;
-  const scaled = t * n;
-  const i = Math.min(Math.floor(scaled), n - 1);
-  const frac = scaled - i;
-  return lerpPose(POSES[frames[i]], POSES[frames[i + 1]], frac);
+function getExerciseSVG(key, name) {
+  const builder = EXERCISE_SVGS[key];
+  return builder ? builder() : gifGeneric(name || key);
 }
 
-/* ─────────────────────────────────────────────────────────────────
-   HUMAN FIGURE RENDERER
-   Draws a full human figure on a canvas given a pose.
-   W, H = canvas pixel dimensions.
-───────────────────────────────────────────────────────────────── */
-function drawHuman(ctx, W, H, pose, colors = {}) {
-  const C = { ...COLORS, ...colors };
-  const px = (j) => ({ x: pose[j].x * W, y: pose[j].y * H });
-
-  // helper: thick rounded limb between two joints
-  function limb(j1, j2, col, colDark, radius) {
-    const a = px(j1), b = px(j2);
-    const dx = b.x - a.x, dy = b.y - a.y;
-    const len = Math.hypot(dx, dy) || 1;
-    const nx = -dy / len, ny = dx / len;
-    const r = radius;
-
-    ctx.beginPath();
-    ctx.moveTo(a.x + nx * r, a.y + ny * r);
-    ctx.lineTo(b.x + nx * r, b.y + ny * r);
-    ctx.arc(b.x, b.y, r, Math.atan2(ny, nx), Math.atan2(-ny, -nx));
-    ctx.lineTo(a.x - nx * r, a.y - ny * r);
-    ctx.arc(a.x, a.y, r, Math.atan2(-ny, -nx), Math.atan2(ny, nx));
-    ctx.closePath();
-
-    const grd = ctx.createLinearGradient(a.x - nx * r, a.y - ny * r, a.x + nx * r, a.y + ny * r);
-    grd.addColorStop(0, colDark);
-    grd.addColorStop(0.5, col);
-    grd.addColorStop(1, colDark);
-    ctx.fillStyle = grd;
-    ctx.fill();
-  }
-
-  ctx.clearRect(0, 0, W, H);
-
-  // ── BACK LIMBS (drawn first, behind torso) ──────────────────────
-  // right leg (behind)
-  limb("rHip", "rKnee", C.pants, C.pantsDark, W * 0.038);
-  limb("rKnee", "rAnkle", C.pants, C.pantsDark, W * 0.032);
-  // right arm (behind)
-  limb("rShoulder", "rElbow", C.shirt, C.shirtDark, W * 0.028);
-  limb("rElbow", "rWrist", C.skin, C.skinDark, W * 0.022);
-
-  // ── TORSO ────────────────────────────────────────────────────────
-  const ls = px("lShoulder"), rs = px("rShoulder");
-  const lh = px("lHip"),      rh = px("rHip");
-  const neck = px("neck");
-  ctx.beginPath();
-  ctx.moveTo(ls.x, ls.y);
-  ctx.lineTo(rs.x, rs.y);
-  ctx.lineTo(rh.x, rh.y);
-  ctx.lineTo(lh.x, lh.y);
-  ctx.closePath();
-  const torsoGrd = ctx.createLinearGradient(ls.x, ls.y, rs.x, rs.y);
-  torsoGrd.addColorStop(0, C.shirtDark);
-  torsoGrd.addColorStop(0.5, C.shirt);
-  torsoGrd.addColorStop(1, C.shirtDark);
-  ctx.fillStyle = torsoGrd;
-  ctx.fill();
-
-  // chest line accent
-  const midShoulder = { x: (ls.x + rs.x) / 2, y: (ls.y + rs.y) / 2 };
-  const midHip      = { x: (lh.x + rh.x) / 2, y: (lh.y + rh.y) / 2 };
-  ctx.beginPath();
-  ctx.moveTo(midShoulder.x, midShoulder.y);
-  ctx.lineTo(midHip.x, midHip.y);
-  ctx.strokeStyle = C.shirtDark;
-  ctx.lineWidth = W * 0.012;
-  ctx.stroke();
-
-  // ── FRONT LIMBS ──────────────────────────────────────────────────
-  // left leg
-  limb("lHip", "lKnee", C.pants, C.pantsDark, W * 0.042);
-  limb("lKnee", "lAnkle", C.pants, C.pantsDark, W * 0.035);
-  // left arm
-  limb("lShoulder", "lElbow", C.shirt, C.shirtDark, W * 0.030);
-  limb("lElbow", "lWrist", C.skin, C.skinDark, W * 0.024);
-
-  // ── FEET ─────────────────────────────────────────────────────────
-  for (const side of ["l", "r"]) {
-    const ankle = px(`${side}Ankle`);
-    const knee  = px(`${side}Knee`);
-    const dir   = side === "l" ? 1 : -1;
-    ctx.beginPath();
-    ctx.ellipse(ankle.x + dir * W * 0.03, ankle.y + H * 0.01, W * 0.055, H * 0.018, 0, 0, Math.PI * 2);
-    ctx.fillStyle = C.shoes;
-    ctx.fill();
-  }
-
-  // ── HANDS ────────────────────────────────────────────────────────
-  for (const side of ["l", "r"]) {
-    const wrist = px(`${side}Wrist`);
-    ctx.beginPath();
-    ctx.arc(wrist.x, wrist.y, W * 0.028, 0, Math.PI * 2);
-    ctx.fillStyle = C.skin;
-    ctx.fill();
-  }
-
-  // ── NECK ─────────────────────────────────────────────────────────
-  const headPt = px("head");
-  ctx.beginPath();
-  ctx.moveTo(neck.x - W * 0.025, neck.y);
-  ctx.lineTo(neck.x + W * 0.025, neck.y);
-  ctx.lineTo(headPt.x + W * 0.022, headPt.y + H * 0.04);
-  ctx.lineTo(headPt.x - W * 0.022, headPt.y + H * 0.04);
-  ctx.closePath();
-  const neckGrd = ctx.createLinearGradient(neck.x - W * 0.025, 0, neck.x + W * 0.025, 0);
-  neckGrd.addColorStop(0, C.skinDark);
-  neckGrd.addColorStop(0.5, C.skin);
-  neckGrd.addColorStop(1, C.skinDark);
-  ctx.fillStyle = neckGrd;
-  ctx.fill();
-
-  // ── HEAD ─────────────────────────────────────────────────────────
-  const headR = W * 0.10;
-  // skull
-  ctx.beginPath();
-  ctx.arc(headPt.x, headPt.y, headR, 0, Math.PI * 2);
-  const headGrd = ctx.createRadialGradient(
-    headPt.x - headR * 0.25, headPt.y - headR * 0.25, headR * 0.05,
-    headPt.x, headPt.y, headR
-  );
-  headGrd.addColorStop(0, C.skin);
-  headGrd.addColorStop(1, C.skinDark);
-  ctx.fillStyle = headGrd;
-  ctx.fill();
-
-  // hair
-  ctx.beginPath();
-  ctx.arc(headPt.x, headPt.y, headR, Math.PI, 0);
-  ctx.fillStyle = C.hair;
-  ctx.fill();
-
-  // eyes
-  const eyeY = headPt.y - headR * 0.12;
-  const eyeOff = headR * 0.32;
-  for (const ex of [headPt.x - eyeOff, headPt.x + eyeOff]) {
-    // white
-    ctx.beginPath();
-    ctx.ellipse(ex, eyeY, headR * 0.16, headR * 0.12, 0, 0, Math.PI * 2);
-    ctx.fillStyle = "#fff";
-    ctx.fill();
-    // iris
-    ctx.beginPath();
-    ctx.arc(ex, eyeY, headR * 0.08, 0, Math.PI * 2);
-    ctx.fillStyle = "#2a4a8a";
-    ctx.fill();
-    // pupil
-    ctx.beginPath();
-    ctx.arc(ex, eyeY, headR * 0.04, 0, Math.PI * 2);
-    ctx.fillStyle = "#000";
-    ctx.fill();
-  }
-
-  // smile
-  ctx.beginPath();
-  ctx.arc(headPt.x, headPt.y + headR * 0.10, headR * 0.28, 0.15, Math.PI - 0.15);
-  ctx.strokeStyle = C.skinDark;
-  ctx.lineWidth = W * 0.012;
-  ctx.stroke();
-
-  // eyebrows (raise slightly — neutral/happy expression)
-  for (const [ex, dir] of [[headPt.x - eyeOff, 1], [headPt.x + eyeOff, -1]]) {
-    ctx.beginPath();
-    ctx.arc(ex, eyeY - headR * 0.26, headR * 0.22, Math.PI + 0.3, Math.PI * 2 - 0.3);
-    ctx.strokeStyle = C.hair;
-    ctx.lineWidth = W * 0.014;
-    ctx.stroke();
-  }
-
-  // ── SHOULDER CIRCLES (joint caps) ────────────────────────────────
-  for (const j of ["lShoulder", "rShoulder"]) {
-    const pt = px(j);
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, W * 0.038, 0, Math.PI * 2);
-    ctx.fillStyle = C.shirt;
-    ctx.fill();
-    ctx.strokeStyle = C.shirtDark;
-    ctx.lineWidth = W * 0.01;
-    ctx.stroke();
-  }
-}
-
-/* ─────────────────────────────────────────────────────────────────
+/* ═══════════════════════════════════════════════════════════════
    TRAINER CLASS
-───────────────────────────────────────────────────────────────── */
+═══════════════════════════════════════════════════════════════ */
 class Trainer {
   constructor({ speechEl, stageEl, voiceToggleEl } = {}) {
     this.speechEl      = speechEl      || document.getElementById("trainer-speech");
     this.stageEl       = stageEl       || document.getElementById("trainer-stage");
     this.voiceToggleEl = voiceToggleEl || document.getElementById("voice-toggle");
 
-    // canvases
-    this.liveCanvas  = document.getElementById("trainer-canvas");
-    this.demoCanvas  = document.getElementById("demo-canvas");
+    this._exercise     = null;
+    this._exerciseName = "";
+    this._state        = "idle";
+    this._voiceEnabled = Auth?.getUser?.()?.voiceEnabled !== false;
+    this._lastSpoken   = "";
+    this._lastSpeakTs  = 0;
+    this._cooldown     = 4000;
 
-    this._exercise    = null;
-    this._state       = "idle";
-    this._voiceEnabled = (typeof Auth !== "undefined" ? Auth.getUser()?.voiceEnabled !== false : true);
-    this._lastSpoken  = "";
-    this._lastSpeakTime = 0;
-    this._speakCooldown = 4000;
-    this._raf         = null;
-    this._startTs     = null;
-    this._colorOverride = null;
+    // Build display containers — live stage only (demo GIF is handled by workout.js)
+    this._liveWrap = this._ensureWrap("trainer-stage", "trainer-svg-wrap");
+    this._demoWrap = null; // GIF injected directly by workout.js; do not touch demo-gif-wrap
 
     this._bindVoiceToggle();
-    this._startLoop();
   }
 
-  /* ── Canvas loop ────────────────────────────────────────────── */
-  _startLoop() {
-    const tick = (ts) => {
-      this._raf = requestAnimationFrame(tick);
-      if (!this._startTs) this._startTs = ts;
-      const elapsed = ts - this._startTs;
+  _ensureWrap(parentId, wrapId) {
+    const parent = document.getElementById(parentId);
+    if (!parent) return null;
+    // Only remove legacy canvas/spinner — never remove img (GIF injected by workout.js)
+    parent.querySelector("canvas")?.remove();
+    parent.querySelector(".gif-spinner")?.remove();
 
-      const anim = EXERCISE_ANIMS[this._exercise] || EXERCISE_ANIMS["squat"];
-      const period = anim.period;
-
-      let pose;
-      if (this._state === "idle" || this._state === "paused") {
-        pose = POSES.stand;
-      } else if (this._state === "complete" || this._state === "celebrate") {
-        // bounce up/down
-        const bounce = (Math.sin((elapsed / 400) * Math.PI * 2) + 1) / 2;
-        pose = lerpPose(POSES.stand, POSES[anim.frames[0]], bounce * 0.15);
-      } else {
-        // normal exercise animation — smooth ping-pong
-        const t = (elapsed % period) / period;
-        const pingpong = t < 0.5 ? t * 2 : (1 - t) * 2;
-        const eased = pingpong < 0.5
-          ? 2 * pingpong * pingpong
-          : 1 - Math.pow(-2 * pingpong + 2, 2) / 2; // ease-in-out
-        pose = evalAnim(anim.frames, eased);
-      }
-
-      const colors = this._colorOverride ? { shirt: this._colorOverride, shirtDark: this._colorOverride } : {};
-
-      // draw on live canvas
-      if (this.liveCanvas) {
-        const ctx = this.liveCanvas.getContext("2d");
-        const W = this.liveCanvas.width, H = this.liveCanvas.height;
-        drawHuman(ctx, W, H, pose, colors);
-      }
-      // draw on demo canvas (same pose, different size)
-      if (this.demoCanvas) {
-        const ctx = this.demoCanvas.getContext("2d");
-        const W = this.demoCanvas.width, H = this.demoCanvas.height;
-        drawHuman(ctx, W, H, pose, colors);
-      }
-    };
-    this._raf = requestAnimationFrame(tick);
+    let wrap = document.getElementById(wrapId);
+    if (!wrap) {
+      wrap = document.createElement("div");
+      wrap.id = wrapId;
+      wrap.style.cssText = "width:100%;height:100%;display:flex;align-items:center;justify-content:center;";
+      parent.prepend(wrap);
+    }
+    return wrap;
   }
 
-  /* ── Public API ─────────────────────────────────────────────── */
-  setExercise(key) {
-    this._exercise = key;
-    this._startTs  = null; // reset animation phase
-    if (this.stageEl) this.stageEl.setAttribute("data-exercise", key);
+  _renderSVG() {
+    // Nothing to render — both panels now use exercise GIFs injected by workout.js
+    // Keep this as a no-op so setState/setExercise don't throw.
+  }
+
+  _applyStateStyle() {
+    const filter = this._state === "warn"
+      ? "sepia(1) saturate(4) hue-rotate(-25deg)"
+      : this._state === "celebrate" || this._state === "complete"
+        ? "hue-rotate(45deg) saturate(1.6) brightness(1.1)"
+        : "";
+    // Only tint the demo-card SVG, never the live GIF panel
+    if (this._demoWrap) this._demoWrap.style.filter = filter;
+  }
+
+  /* ── Public API ───────────────────────────────────────────── */
+  setExercise(key, name) {
+    this._exercise     = key;
+    this._exerciseName = name || key;
+    this._renderSVG();
+    this.stageEl?.setAttribute("data-exercise", key);
   }
 
   setState(state) {
     this._state = state;
-    if (this.stageEl) this.stageEl.setAttribute("data-state", state);
-    this._startTs = null;
-
-    // color feedback
-    if (state === "warn")      this._colorOverride = COLORS.warn;
-    else if (state === "celebrate" || state === "complete") this._colorOverride = COLORS.celebrate;
-    else                        this._colorOverride = null;
-
-    // auto-clear warn after 2s
+    this.stageEl?.setAttribute("data-state", state);
+    this._applyStateStyle();
     if (state === "warn") {
-      clearTimeout(this._warnTimer);
-      this._warnTimer = setTimeout(() => {
-        if (this._state === "warn") { this._state = "active"; this._colorOverride = null; }
-      }, 2000);
+      setTimeout(() => {
+        if (this._state === "warn") { this._state = "active"; this._applyStateStyle(); }
+      }, 2200);
     }
   }
 
   async demonstrate(exercise) {
-    this.setExercise(exercise.key);
+    this.setExercise(exercise.key, exercise.name);
     this.setState("demo");
     this.say(`Watch me carefully. Here's how to do ${exercise.name}.`);
-    await sleep(2400);
-    for (const step of (exercise.instructions || [])) {
+    await _sleep(2200);
+    for (const step of (exercise.instructions || []).slice(0, 3)) {
       this.say(step);
-      await sleep(2200);
+      await _sleep(2600);
     }
     this.setState("idle");
-    this.say("Now it's your turn. Get into position and let's begin.");
+    this.say("Now it's your turn!");
   }
 
   async countdown() {
-    this.say("Starting in 3…"); await sleep(950);
-    this.say("2…");            await sleep(950);
-    this.say("1…");            await sleep(950);
+    this.say("Starting in 3."); await _sleep(950);
+    this.say("2.");             await _sleep(950);
+    this.say("1.");             await _sleep(950);
     this.setState("active");
     this.say("Go!");
   }
@@ -696,32 +632,28 @@ class Trainer {
   say(text) {
     if (!text) return;
     if (this.speechEl) {
-      this.speechEl.textContent = text;
+      this.speechEl.textContent  = text;
       this.speechEl.style.opacity = "0";
       requestAnimationFrame(() => {
-        this.speechEl.style.transition = "opacity 0.25s";
-        this.speechEl.style.opacity = "1";
+        this.speechEl.style.transition = "opacity .22s";
+        this.speechEl.style.opacity    = "1";
       });
     }
     const now = Date.now();
-    if (
-      this._voiceEnabled &&
-      !(text === this._lastSpoken && (now - this._lastSpeakTime) < this._speakCooldown)
-    ) {
+    const dup = text === this._lastSpoken && (now - this._lastSpeakTs) < this._cooldown;
+    if (this._voiceEnabled && !dup) {
       this._speak(text);
-      this._lastSpoken    = text;
-      this._lastSpeakTime = now;
+      this._lastSpoken  = text;
+      this._lastSpeakTs = now;
     }
   }
 
   _speak(text) {
     if (!window.speechSynthesis) return;
     window.speechSynthesis.cancel();
-    const utt = new SpeechSynthesisUtterance(text);
-    utt.rate   = 1.05;
-    utt.pitch  = 1.0;
-    utt.volume = 1.0;
-    window.speechSynthesis.speak(utt);
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 1.05; u.pitch = 1.05; u.volume = 1;
+    window.speechSynthesis.speak(u);
   }
 
   toggleVoice() {
@@ -729,17 +661,17 @@ class Trainer {
     if (!this._voiceEnabled) window.speechSynthesis?.cancel();
     return this._voiceEnabled;
   }
-
-  setVoiceEnabled(val) { this._voiceEnabled = !!val; }
+  setVoiceEnabled(v) { this._voiceEnabled = !!v; }
+  onResize() {}
 
   _bindVoiceToggle() {
     if (!this.voiceToggleEl) return;
     this.voiceToggleEl.addEventListener("click", () => {
       const on = this.toggleVoice();
-      this.voiceToggleEl.textContent = on ? "🔊 Voice" : "🔇 Voice";
-      this.voiceToggleEl.style.opacity = on ? "1" : "0.5";
+      this.voiceToggleEl.textContent   = on ? "🔊 Voice" : "🔇 Voice";
+      this.voiceToggleEl.style.opacity = on ? "1" : ".45";
     });
   }
 }
 
-function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+function _sleep(ms) { return new Promise(r => setTimeout(r, ms)); }

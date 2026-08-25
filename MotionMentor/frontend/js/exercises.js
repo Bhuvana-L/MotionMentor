@@ -1,114 +1,111 @@
+/**
+ * exercises.js
+ * Exercises page — shows a flat exercise grid per goal.
+ * Calls GET /api/exercises/for-goal/:goal
+ */
 Auth.requireAuth();
 
-const LEVEL_LABELS = { 1: "Beginner", 2: "Intermediate", 3: "Advanced" };
-const LEVEL_CLASS  = { 1: "l1",        2: "l2",           3: "l3" };
+let activeGoal = "general_fitness";
+let exercises  = [];
 
-let userLevel = 1; // numeric, from stored user
-let allExercises = [];
-let activeFilter = "all";
-
+// ─── Init ─────────────────────────────────────────────────────────────────────
 async function init() {
   const stored = Auth.getUser();
-  const LEVEL_NUM = { beginner: 1, intermediate: 2, advanced: 3 };
-  userLevel = stored?.levelNum || LEVEL_NUM[stored?.level] || 1;
-
+  activeGoal = stored?.goal || "general_fitness";
   initUserChip();
-  renderLevelProgress();
-  await loadExercises();
-  setupTabs();
+  setupGoalSelector();
+  await loadGoalData();
 }
 
-function renderLevelProgress() {
-  // Update the lp-node states
-  for (let i = 1; i <= 3; i++) {
-    const node = document.getElementById(`lp-${i}`);
-    const connector = document.getElementById(`lp-c${i}`);
-    if (!node) continue;
-    node.classList.remove("done", "current");
-    if (i < userLevel)       { node.classList.add("done"); if (connector) connector.classList.add("done"); }
-    else if (i === userLevel) node.classList.add("current");
-  }
-  // Points label from progress endpoint
-  apiRequest("/workouts/progress").then(data => {
-    const pts = data?.stats?.levelPoints ?? 0;
-    const thresholds = { 1: 100, 2: 250 };
-    const threshold  = thresholds[userLevel];
-    const el = document.getElementById("lp-pts");
-    if (el) {
-      el.textContent = threshold
-        ? `${pts} / ${threshold} pts to Level ${userLevel + 1}`
-        : "Max level reached";
-    }
-  }).catch(() => {});
+// ─── Goal selector pill row ───────────────────────────────────────────────────
+function setupGoalSelector() {
+  const wrap = document.getElementById("goal-selector");
+  if (!wrap) return;
+
+  const GOALS = [
+    { key: "general_fitness",   label: "General Fitness",        icon: "🏃" },
+    { key: "weight_management", label: "Weight Management",      icon: "⚡" },
+    { key: "strength",          label: "Strength & Muscle",      icon: "💪" },
+    { key: "endurance",         label: "Endurance",              icon: "🔥" },
+    { key: "flexibility",       label: "Flexibility & Mobility", icon: "🧘" },
+    { key: "facial_yoga",       label: "Face Workout",           icon: "😊" },
+    { key: "stress_relaxation", label: "Stress & Relaxation",    icon: "🌿" },
+  ];
+
+  wrap.innerHTML = GOALS.map(g => `
+    <button class="goal-pill ${g.key === activeGoal ? "active" : ""}" data-goal="${g.key}">
+      ${g.icon} ${g.label}
+    </button>`).join("");
+
+  wrap.querySelectorAll(".goal-pill").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      wrap.querySelectorAll(".goal-pill").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+      activeGoal = btn.dataset.goal;
+      await loadGoalData();
+    });
+  });
 }
 
-async function loadExercises() {
+// ─── Load exercises for active goal ──────────────────────────────────────────
+async function loadGoalData() {
+  const grid = document.getElementById("exercise-grid");
+  if (grid) grid.innerHTML = `<p class="text-muted" style="font-size:.85rem;padding:8px">Loading…</p>`;
+
   try {
-    const { exercises } = await apiRequest("/exercises");
-    allExercises = exercises;
-    renderAll();
+    const data = await apiRequest(`/exercises/for-goal/${activeGoal}`);
+    exercises = data.exercises || [];
+    renderGrid();
   } catch (err) {
     showToast(err.message, "error");
   }
 }
 
-function renderAll() {
-  [1, 2, 3].forEach(renderLevel);
-}
-
-function renderLevel(level) {
-  const grid    = document.getElementById(`grid-${level}`);
-  const section = document.getElementById(`section-${level}`);
-  const lockEl  = document.getElementById(`lock-${level}`);
+// ─── Render flat grid ─────────────────────────────────────────────────────────
+function renderGrid() {
+  const grid = document.getElementById("exercise-grid");
   if (!grid) return;
 
-  const exercises = allExercises.filter(ex => ex.level === level);
-  const locked    = level > userLevel;
-
-  // Show/hide lock notice
-  if (lockEl) lockEl.style.display = locked ? "flex" : "none";
-
-  // Show/hide section when a tab filter is active
-  if (activeFilter !== "all") {
-    section.style.display = activeFilter == level ? "block" : "none";
-  } else {
-    section.style.display = "block";
+  if (!exercises.length) {
+    grid.innerHTML = `<p class="text-muted" style="font-size:.85rem;padding:8px">No exercises found for this goal.</p>`;
+    return;
   }
 
-  grid.innerHTML = exercises.map(ex => exerciseCardHTML(ex, locked)).join("");
+  grid.innerHTML = exercises.map(ex => exerciseCardHTML(ex)).join("");
 
-  if (!locked) {
-    grid.querySelectorAll(".exercise-card").forEach(card => {
-      card.addEventListener("click", () => {
-        window.location.href = `workout.html?exercise=${card.dataset.key}`;
-      });
-    });
-  }
-}
-
-function exerciseCardHTML(ex, locked) {
-  const badgeClass = LEVEL_CLASS[ex.level] || "l1";
-  return `
-    <div class="exercise-card ${locked ? "locked" : ""}" data-key="${ex.key}">
-      <div class="ex-icon">${ex.icon || "🏋️"}</div>
-      <div>
-        <div class="ex-name">${ex.name}</div>
-        <div class="ex-meta">${ex.defaultTargets?.reps ? `${ex.defaultTargets.reps} reps` : `${ex.defaultTargets?.seconds}s`} · ${ex.defaultTargets?.sets ?? 3} sets</div>
-        <div class="ex-muscles">${(ex.targetMuscles || []).slice(0, 2).join(", ")}</div>
-      </div>
-      <span class="level-badge ${badgeClass}" style="margin-top:auto;align-self:flex-start">L${ex.level}</span>
-    </div>`;
-}
-
-function setupTabs() {
-  document.querySelectorAll(".level-tab").forEach(tab => {
-    tab.addEventListener("click", () => {
-      document.querySelectorAll(".level-tab").forEach(t => t.classList.remove("active"));
-      tab.classList.add("active");
-      activeFilter = tab.dataset.level;
-      renderAll();
+  grid.querySelectorAll(".exercise-card").forEach(card => {
+    card.addEventListener("click", () => {
+      window.location.href = `workout.html?exercise=${card.dataset.key}&goal=${activeGoal}`;
     });
   });
+}
+
+// ─── Exercise card HTML ───────────────────────────────────────────────────────
+function exerciseCardHTML(ex) {
+  const t = ex.targets || ex.defaultTargets || {};
+  const metaLine = t.reps
+    ? `${t.reps} reps · ${t.sets ?? 3} sets`
+    : t.seconds
+      ? `${t.seconds}s · ${t.sets ?? 3} sets`
+      : `${t.sets ?? 3} sets`;
+
+  const muscles = (ex.targetMuscles || []).slice(0, 2).join(", ");
+
+  const mediaHTML = ex.demoAnimation
+    ? `<div class="ex-media">
+         <img src="${ex.demoAnimation}" alt="${ex.name} demo" class="ex-gif" loading="lazy" />
+       </div>`
+    : `<div class="ex-icon">${ex.icon || "🏋️"}</div>`;
+
+  return `
+    <div class="exercise-card" data-key="${ex.key}">
+      ${mediaHTML}
+      <div class="ex-info">
+        <div class="ex-name">${ex.name}</div>
+        <div class="ex-meta">${metaLine}${ex.repBased === false ? " (timed)" : ""}</div>
+        ${muscles ? `<div class="ex-muscles">${muscles}</div>` : ""}
+      </div>
+    </div>`;
 }
 
 init();

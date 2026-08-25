@@ -10,7 +10,14 @@ const visionRoutes = require("./routes/visionRoutes");
 
 const app = express();
 
-app.use(cors({ origin: process.env.CLIENT_ORIGIN || "*" }));
+app.use(cors({
+  origin: [
+    process.env.CLIENT_ORIGIN || "http://127.0.0.1:5500",
+    "http://localhost:5500",
+    "http://127.0.0.1:5500",
+  ],
+  credentials: true,
+}));
 // Frames are sent as base64 JPEG strings, which can be a few hundred KB.
 app.use(express.json({ limit: "5mb" }));
 

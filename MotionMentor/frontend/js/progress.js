@@ -1,8 +1,6 @@
 Auth.requireAuth();
 initUserChip();
 
-const LEVEL_NUM = { beginner: 1, intermediate: 2, advanced: 3 };
-
 async function load() {
   try {
     const [progressData, historyData] = await Promise.all([
@@ -10,15 +8,11 @@ async function load() {
       apiRequest("/workouts/history?limit=15"),
     ]);
 
-    const { stats, level } = progressData;
-    const lvlNum = LEVEL_NUM[level] || 1;
-    const lvlClass = ["","l1","l2","l3"][lvlNum];
+    const stats = progressData.stats || {};
 
-    const levelEl = document.getElementById("p-level");
-    if (levelEl) levelEl.innerHTML = `<span class="level-badge ${lvlClass}">Level ${lvlNum}</span>`;
-    setText("p-workouts", stats.totalWorkouts);
+    setText("p-workouts", stats.totalWorkouts   ?? 0);
     setText("p-form",     stats.averageFormScore ? `${stats.averageFormScore}%` : "—");
-    setText("p-reps",     stats.totalReps);
+    setText("p-reps",     stats.totalReps        ?? 0);
 
     drawChart(progressData.weeklyProgress || []);
     renderBests(progressData.personalBests || []);
@@ -88,12 +82,20 @@ function drawChart(weeks) {
 function renderBests(bests) {
   const el = document.getElementById("bests-list");
   if (!el) return;
-  if (!bests.length) { el.innerHTML = `<p class="text-muted" style="font-size:0.85rem">Complete exercises to see personal bests.</p>`; return; }
-  el.innerHTML = bests.map(b => `
-    <div class="best-item">
-      <span class="name">${b.exerciseKey?.replace(/_/g," ").replace(/\b\w/g,c=>c.toUpperCase()) || b.exerciseKey}</span>
-      <span class="val">${b.repetitions} reps · ${b.formScore}%</span>
-    </div>`).join("");
+  if (!bests.length) {
+    el.innerHTML = `<p class="text-muted" style="font-size:0.85rem">Complete exercises to see personal bests.</p>`;
+    return;
+  }
+  el.innerHTML = bests.map(b => {
+    const name = (b.exerciseKey || "")
+      .replace(/_/g, " ")
+      .replace(/\b\w/g, c => c.toUpperCase());
+    return `
+      <div class="best-item">
+        <span class="name">${name}</span>
+        <span class="val">${b.repetitions} reps · ${b.formScore ?? 0}%</span>
+      </div>`;
+  }).join("");
 }
 
 function renderHistory(sessions) {

@@ -6,16 +6,17 @@ const VISION_URL = process.env.VISION_SERVICE_URL || "http://127.0.0.1:5001";
 
 exports.startSession = async (req, res) => {
   try {
-    const { sessionId, exercise, difficulty } = req.body;
+    const { sessionId, exercise } = req.body;
     const response = await axios.post(`${VISION_URL}/session/start`, {
       session_id: sessionId,
       exercise,
-      difficulty,
+      difficulty: "beginner",
     });
     res.json(response.data);
   } catch (err) {
-    console.error("[vision] start session failed:", err.message);
-    res.status(502).json({ error: "Computer vision service is unavailable. Please make sure it is running." });
+    // Degrade gracefully — the session will still work, just without CV scoring
+    console.warn("[vision] start session failed (degraded mode):", err.message);
+    res.json({ ok: true, degraded: true });
   }
 };
 
@@ -62,20 +63,37 @@ exports.analyzeFrame = async (req, res) => {
 
 exports.endSession = async (req, res) => {
   try {
-    const { sessionId, exercise, difficulty } = req.body;
-    const response = await axios.post(`${VISION_URL}/session/end`, { session_id: sessionId });
-    const summary = response.data;
+    const { sessionId, exercise } = req.body;
+
+    let summary;
+    try {
+      const response = await axios.post(`${VISION_URL}/session/end`, { session_id: sessionId });
+      summary = response.data;
+    } catch (cvErr) {
+      // Python service lost the session (e.g. restarted mid-workout).
+      // Build a minimal summary so stats can still be saved.
+      console.warn("[vision] session/end failed, saving with fallback stats:", cvErr.message);
+      summary = {
+        exercise,
+        reps:             0,
+        correct_reps:     0,
+        form_score:       0,
+        duration_seconds: 0,
+        top_error:        null,
+        error_tally:      {},
+        plank_seconds:    null,
+      };
+    }
 
     const result = await recordSession(req.user.id, {
-      exerciseKey: exercise || summary.exercise,
-      difficulty: difficulty || summary.difficulty,
-      repetitions: summary.reps,
-      correctRepetitions: summary.correct_reps,
-      formScore: summary.form_score,
-      errors: summary.error_tally,
-      topError: summary.top_error,
-      durationSeconds: summary.duration_seconds,
-      plankSeconds: summary.plank_seconds,
+      exerciseKey:       exercise || summary.exercise,
+      repetitions:       summary.reps,
+      correctRepetitions:summary.correct_reps,
+      formScore:         summary.form_score,
+      errors:            summary.error_tally,
+      topError:          summary.top_error,
+      durationSeconds:   summary.duration_seconds,
+      plankSeconds:      summary.plank_seconds,
     });
 
     res.json({ summary, ...result });

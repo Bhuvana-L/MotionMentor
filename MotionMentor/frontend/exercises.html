@@ -4,6 +4,15 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Exercises – MotionMentor</title>
+<!-- PWA -->
+<link rel="manifest" href="manifest.json" />
+<meta name="theme-color" content="#c8f135" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="MotionMentor" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
 <link rel="stylesheet" href="css/style.css" />
 </head>
 <body class="app-shell">
@@ -32,57 +41,16 @@
 
   <div class="page-header">
     <h1>Exercises</h1>
-    <p>Progress through levels by completing exercises with good form.</p>
+    <p>Choose a goal and pick an exercise to start training.</p>
   </div>
 
-  <!-- Level progression indicator -->
-  <div class="level-progress-card" id="level-progress-card">
-    <div class="lp-levels" id="lp-levels">
-      <div class="lp-node" id="lp-1">1</div>
-      <div class="lp-connector" id="lp-c1"></div>
-      <div class="lp-node" id="lp-2">2</div>
-      <div class="lp-connector" id="lp-c2"></div>
-      <div class="lp-node" id="lp-3">3</div>
-    </div>
-    <div class="lp-pts" id="lp-pts"></div>
+  <!-- Goal selector -->
+  <div class="goal-selector-wrap">
+    <div class="goal-selector" id="goal-selector"></div>
   </div>
 
-  <!-- Level filter tabs -->
-  <div class="level-nav">
-    <button class="level-tab active" data-level="all">All</button>
-    <button class="level-tab" data-level="1">Level 1</button>
-    <button class="level-tab" data-level="2">Level 2</button>
-    <button class="level-tab" data-level="3">Level 3</button>
-  </div>
-
-  <!-- Level 1 -->
-  <div class="level-section" id="section-1">
-    <div class="level-section-header">
-      <span class="level-badge l1">Level 1</span>
-      <h2>Beginner</h2>
-    </div>
-    <div class="exercise-grid" id="grid-1"></div>
-  </div>
-
-  <!-- Level 2 -->
-  <div class="level-section" id="section-2">
-    <div class="level-section-header">
-      <span class="level-badge l2">Level 2</span>
-      <h2>Intermediate</h2>
-      <span class="level-lock-notice" id="lock-2">🔒 Complete Level 1 to unlock</span>
-    </div>
-    <div class="exercise-grid" id="grid-2"></div>
-  </div>
-
-  <!-- Level 3 -->
-  <div class="level-section" id="section-3">
-    <div class="level-section-header">
-      <span class="level-badge l3">Level 3</span>
-      <h2>Advanced</h2>
-      <span class="level-lock-notice" id="lock-3">🔒 Complete Level 2 to unlock</span>
-    </div>
-    <div class="exercise-grid" id="grid-3"></div>
-  </div>
+  <!-- Flat exercise grid -->
+  <div class="exercise-grid" id="exercise-grid" style="margin-top:24px"></div>
 
 </main>
 

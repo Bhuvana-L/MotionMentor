@@ -95,3 +95,24 @@ function initUserChip() {
 }
 
 document.addEventListener("DOMContentLoaded", initUserChip);
+
+/* ── Service Worker registration (PWA) ──────────────────────── */
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js")
+      .then(reg => {
+        // Check for updates on every page load
+        reg.update();
+        reg.addEventListener("updatefound", () => {
+          const newWorker = reg.installing;
+          newWorker?.addEventListener("statechange", () => {
+            if (newWorker.state === "installed" && navigator.serviceWorker.controller) {
+              // New version available — notify user
+              showToast("App updated. Refresh for the latest version.", "info");
+            }
+          });
+        });
+      })
+      .catch(err => console.warn("[SW] Registration failed:", err));
+  });
+}
